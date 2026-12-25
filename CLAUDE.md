@@ -21,21 +21,21 @@ Aplikace pro Android, která měří pití z láhve LARQ PureVis 2 vlastní kali
 - Při změně rozhodnutí upravit SPEC.md.
 - Repozitář je veřejný. Nepatří do něj klíče, `podpis*`, diagnostika z láhve ani části aplikace LARQ.
 - Firmware láhve se nemění. Služby pro nahrání firmwaru (`Ble.isFirmware`) zůstávají vynechané.
-- Do láhve se zapisuje jen požadavek na data, jehož význam je doložený z kódu aplikace LARQ nebo ze záznamu komunikace. Nikdy nezkoušet zápisy naslepo: víčko řídí UV-C lampu.
+- Do láhve se zapisují jen tři čtecí dotazy z PROTOKOL.md, hlídá to `Ble.isQuestion`. Další lze přidat, jen když je význam doložený z kódu aplikace LARQ nebo ze záznamu komunikace. Nikdy nezkoušet zápisy naslepo: víčko řídí UV-C lampu.
 
 # Na co pozor
-- Protokol láhve NENÍ ověřený. Jediný zdroj je příspěvek na fóru Home Assistant (vlákno 1009801): protobuf, bez přihlášení, data time-of-flight posílá láhev NA VYŽÁDÁNÍ, definice jsou v APK. UUID ani názvy zpráv nejsou známé. Nevymýšlet je.
-- Pořadí kalibrace (prázdná, plná, odlévání) je záměrné: vyřadí čas a čítače, které jinak vypadají jako signál.
-- U opakovaných polí v protobufu se bere poslední výskyt. Když láhev pošle celou historii, je nutné ověřit pořadí.
+- Protokol je popsaný v PROTOKOL.md, včetně toho, co na skutečné láhvi ověřené není.
+- Láhev měří sama po zavření a měření ukládá do historie s časem. Aplikace historii dotahuje po připojení, měření na pozadí proto není potřeba.
+- Čas v historii je v hodinách láhve. Posun se zjišťuje při každém připojení, `S.cursor` je v čase láhve.
+- Měření se spouštěčem 0 vyvolala aplikace dotazem, do pití se nepočítají.
+- `Core.signals` a `Core.rank` používá už jen `nastroje/rozbor.js`.
 - Data se ukládají jen v telefonu. Změna podpisu APK znamená odinstalaci a ztrátu kalibrace.
 
-# Další krok
-Uživatel dodá `hladina-diagnostika.zip` (tlačítko Uložit diagnostiku). Obsah:
-- `scan.jsonl` a `scan-starsi.jsonl`: jedna událost na řádek, `ts` je čas v ms. Typy `t`: `start`, `adv` (reklamní paket), `services`, `desc` (popisek), `mtu`, `notify`, `value` (`hex`, `push` = oznámení), `err`, `state` (`bond` 12 = spárováno), `mark` (značky `krok … začátek/konec` a `kalibrace <ml> začátek/konec`).
-- `zaznam.json`: `sluzby`, `kalibrace`, `rozpracovano` (hodnoty podle známých objemů).
-- `larq/`: dex nebo jiný kód aplikace LARQ. Hledat UUID, třídy zpráv protobuf a sestavení požadavku na data.
+# Diagnostika
+`hladina-diagnostika.zip` (tlačítko Uložit diagnostiku) rozebere `nastroje/rozbor.js`. Obsah:
+- `scan.jsonl` a `scan-starsi.jsonl`: jedna událost na řádek, `ts` je čas v ms. Typy `t`: `start`, `adv` (reklamní paket), `services`, `desc` (popisek), `mtu`, `notify`, `ask` (odeslaný dotaz), `value` (`hex`, `push` = oznámení), `err`, `state` (`bond` 12 = spárováno), `mark` (značky `krok … začátek/konec` a `kalibrace <ml> začátek/konec`).
+- `zaznam.json`: `sluzby`, `kalibrace`, `rozpracovano`, `pozice` (kam je načtená historie), `posunHodin`.
+- `larq/`: kód aplikace LARQ, jen k místnímu rozboru.
 
-Nejdřív spustit `nastroje/rozbor.js`. Podle výsledku:
-1. Když kalibrace signál našla sama, ověřit ho proti `scan.jsonl` a nic nepřidávat.
-2. Jinak popsat protokol v `PROTOKOL.md` s odkazem na doklad, doplnit požadavek do `Ble.kt` a přidat test s reálnou zprávou do `test/`.
-3. Když LARQ v telefonu není nebo je kód nečitelný, použít záznam Bluetooth z Androidu (Možnosti pro vývojáře, protokol HCI snoop).
+# Další krok
+Ověřit na skutečné láhvi okamžité měření, hodiny a kalibraci, potom přesnost proti váze (SPEC.md, Hotovo znamená).

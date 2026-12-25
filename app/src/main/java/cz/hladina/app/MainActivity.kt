@@ -129,6 +129,7 @@ class MainActivity : Activity() {
         @JavascriptInterface fun stopScan() = runOnUiThread { ble.stopScan() }
         @JavascriptInterface fun connect(address: String) = runOnUiThread { ble.connect(address) }
         @JavascriptInterface fun disconnect() = runOnUiThread { ble.disconnect() }
+        @JavascriptInterface fun ask(hex: String) = runOnUiThread { ble.ask(hex) }
         /** Značka do záznamu: co se s láhví právě děje. */
         @JavascriptInterface fun mark(text: String) = runOnUiThread { record.add(JSONObject().put("t", "mark").put("text", text)) }
         @JavascriptInterface fun update() = Updater.run(this@MainActivity)

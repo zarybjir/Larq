@@ -7,8 +7,8 @@ const Core = (() => {
     return s.length ? (s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2) : NaN
   }
 
-  /** Protobuf bez schématu. Vrátí [{path, value}] nebo null, když data nejsou platná zpráva. */
-  function proto(b, prefix = '', depth = 0) {
+  /** Pole jedné zprávy protobuf: [{field, type, value}], u typu 2 jsou value bajty. Null = neplatná zpráva. */
+  function fields(b) {
     const out = [], dv = new DataView(b.buffer, b.byteOffset, b.byteLength)
     let i = 0
     const varint = () => {
@@ -27,31 +27,74 @@ const Core = (() => {
       if (key === null) return null
       const field = Math.floor(key / 8), type = key % 8
       if (field < 1 || field > 5000) return null
-      const path = prefix + field
-      if (type === 0) {
-        const v = varint()
-        if (v === null) return null
-        out.push({ path, value: v })
-      } else if (type === 5) {
-        if (i + 4 > b.length) return null
-        const f = dv.getFloat32(i, true)
-        out.push({ path: path + 'u', value: dv.getUint32(i, true) })
-        if (Number.isFinite(f) && Math.abs(f) > 1e-6 && Math.abs(f) < 1e9) out.push({ path: path + 'f', value: f })
-        i += 4
-      } else if (type === 1) {
-        if (i + 8 > b.length) return null
-        const f = dv.getFloat64(i, true)
-        if (Number.isFinite(f) && Math.abs(f) > 1e-9 && Math.abs(f) < 1e12) out.push({ path: path + 'd', value: f })
-        i += 8
-      } else if (type === 2) {
+      let value
+      if (type === 0) { value = varint(); if (value === null) return null }
+      else if (type === 5) { if (i + 4 > b.length) return null; value = dv.getUint32(i, true); i += 4 }
+      else if (type === 1) { if (i + 8 > b.length) return null; value = dv.getFloat64(i, true); i += 8 }
+      else if (type === 2) {
         const n = varint()
         if (n === null || i + n > b.length) return null
-        const part = b.subarray(i, i + n)
-        i += n
-        const inner = n && depth < 6 ? proto(part, path + '.', depth + 1) : null
-        if (inner) out.push(...inner)
+        value = b.subarray(i, i + n); i += n
       } else return null
+      out.push({ field, type, value })
     }
+    return out
+  }
+
+  /** Protobuf bez schématu. Vrátí [{path, value}] nebo null, když data nejsou platná zpráva. */
+  function proto(b, prefix = '', depth = 0) {
+    const all = fields(b), out = []
+    if (!all) return null
+    for (const { field, type, value } of all) {
+      const path = prefix + field
+      if (type === 0) out.push({ path, value })
+      else if (type === 5) {
+        const f = new Float32Array(Uint32Array.of(value).buffer)[0]
+        out.push({ path: path + 'u', value })
+        if (Number.isFinite(f) && Math.abs(f) > 1e-6 && Math.abs(f) < 1e9) out.push({ path: path + 'f', value: f })
+      } else if (type === 1) {
+        if (Number.isFinite(value) && Math.abs(value) > 1e-9 && Math.abs(value) < 1e12) out.push({ path: path + 'd', value })
+      } else {
+        const inner = value.length && depth < 6 ? proto(value, path + '.', depth + 1) : null
+        if (inner) out.push(...inner)
+      }
+    }
+    return out
+  }
+
+  // ---- protokol láhve, popis v PROTOKOL.md ----
+  const URL = 'type.googleapis.com/'
+  const LOG_LIMIT = 4 // odpověď má nejvýš 182 bajtů, vejde se do ní nejvýš 5 měření
+  const vi = n => { const o = []; do { o.push(n % 128 + (n >= 128 ? 128 : 0)); n = Math.floor(n / 128) } while (n); return o }
+  const u32 = n => [n & 255, n >>> 8 & 255, n >>> 16 & 255, n >>> 24]
+  const sub = (field, body) => [field * 8 + 2, ...vi(body.length), ...body]
+  const text = s => [...s].map(c => c.charCodeAt(0))
+
+  /** Dotaz na láhev jako hex. what: 'TofLog' (měření po čase from v sekundách), 'TofState' (změřit teď), 'TimeSettings' (hodiny). */
+  function request(id, what, from = 0) {
+    const body = what === 'TofLog' ? sub(1, [...(from ? [8, ...vi(from)] : []), 21, ...u32(LOG_LIMIT)]) : []
+    const any = [...sub(1, text(`${URL}RequestGetCap${what}`)), ...(body.length ? sub(2, body) : [])]
+    return [13, ...u32(id), ...sub(2, any)].map(x => x.toString(16).padStart(2, '0')).join('')
+  }
+
+  /** Odpověď láhve: {id, code, what, items | mm, kcps | ms}. Bez těla (třeba prázdná historie) je what null. */
+  function response(hex) {
+    const all = fields(bytes(hex))
+    if (!all) return null
+    // Nulové hodnoty protobuf vynechává, proto výchozí 0.
+    const get = (list, n) => ((list || []).find(x => x.field === n) || { value: 0 }).value
+    const inner = (list, n) => { const v = get(list, n); return v ? fields(v) : [] }
+    const out = { id: get(all, 1), code: get(all, 2), what: null }
+    const any = inner(all, 3), url = any && get(any, 1)
+    if (!url) return out
+    out.what = String.fromCharCode(...url).replace(`${URL}ResponseGetCap`, '')
+    const body = inner(any, 2)
+    if (out.what === 'TofLog') out.items = (body || []).filter(x => x.field === 1 && x.type === 2).map(x => {
+      const f = fields(x.value)
+      return { ts: get(f, 1), trigger: get(f, 2), mm: get(f, 3), kcps: get(f, 4) }
+    })
+    if (out.what === 'TofState') { const f = inner(body, 1); out.mm = get(f, 1); out.kcps = get(f, 2) }
+    if (out.what === 'TimeSettings') out.ms = get(inner(body, 1), 1)
     return out
   }
 
@@ -176,8 +219,8 @@ const Core = (() => {
     return worst
   }
 
-  /** Jedna série čtení → jeden objem v ml, nebo null, když čtení kolísá. */
-  function settle(mls, tolerance = 60) {
+  /** Jedna série čtení → jedna hodnota, nebo null, když čtení kolísá. */
+  function settle(mls, tolerance) {
     if (!mls.length) return null
     const m = median(mls)
     const ok = mls.filter(v => Math.abs(v - m) <= tolerance / 2)
@@ -202,6 +245,6 @@ const Core = (() => {
     return [0, capacity, ...[1, 2, 3, 4, 5].map(i => capacity - i * s)].filter((v, i) => i < 2 || v > s / 2)
   }
 
-  return { bytes, median, proto, signals, drifts, rank, curve, toMl, plausible, error, settle, step, plan }
+  return { LOG_LIMIT, bytes, median, fields, proto, request, response, signals, drifts, rank, curve, toMl, plausible, error, settle, step, plan }
 })()
 if (typeof module !== 'undefined') module.exports = Core

@@ -100,6 +100,18 @@ function report(events, codeUuids = new Map()) {
     }
   }
 
+  p('\n# Dotazy této aplikace a měření')
+  const asked = new Map(of('ask').map(e => [Core.response(e.hex)?.id, e.hex]))
+  const replies = of('value').filter(e => e.uuid.startsWith('6e400003')).map(e => ({ at: e.ts, ...Core.response(e.hex) }))
+  p(`dotazů ${asked.size}, zodpovězeno ${replies.filter(r => asked.has(r.id)).length}`)
+  for (const r of replies) {
+    const who = asked.has(r.id) ? 'Hladina' : 'LARQ', at = new Date(r.at).toISOString()
+    if (r.code !== 1) p(`${at} ${who}: kód ${r.code}`)
+    if (r.what === 'TofState') p(`${at} ${who}: teď ${r.mm} mm, signál ${r.kcps}`)
+    if (r.what === 'TimeSettings') p(`${at} ${who}: hodiny láhve ${new Date(r.ms).toISOString()}`)
+    for (const x of r.items || []) p(`${at} ${who}: historie ${new Date(x.ts * 1000).toISOString()} ${x.mm} mm, signál ${x.kcps}, spouštěč ${x.trigger}`)
+  }
+
   const list = sections(events)
   p('\n# Reakce na kroky skenu')
   p('kroky:', list.filter(s => s.kind === 'krok').map(s => `${s.name} (${s.values.length} zpráv)`).join(', ') || 'žádné')

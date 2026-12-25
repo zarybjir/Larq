@@ -50,9 +50,9 @@ test('křivka je monotonní i s chybným bodem', () => {
 })
 
 test('ustálení: odlehlé čtení se vyřadí, kolísání se odmítne', () => {
-  assert.equal(C.settle([500, 505, 495, 900]), 500)
-  assert.equal(C.settle([100, 300, 500, 700]), null)
-  assert.equal(C.settle([]), null)
+  assert.equal(C.settle([500, 505, 495, 900], 60), 500)
+  assert.equal(C.settle([100, 300, 500, 700], 60), null)
+  assert.equal(C.settle([], 60), null)
 })
 
 test('den: doušky, doplnění, malé doušky se sečtou', () => {
@@ -70,4 +70,23 @@ test('plán: prázdná, plná, pak dolů', () => {
     assert.equal(p[0], 0); assert.equal(p[1], cap); assert.ok(p.length >= 6)
     for (let i = 2; i < p.length; i++) assert.ok(p[i] < p[i - 1] && p[i] > 0)
   }
+})
+
+// Skutečná zpráva z láhve a zprávy sestavené oficiální knihovnou protobuf podle definice láhve.
+test('protokol: odpověď skutečné láhve s historií měření', () => {
+  const r = C.response('0d1700000010011a450a28747970652e676f6f676c65617069732e636f6d2f526573706f6e7365476574436170546f664c6f6712190a170895b5b9d90610031dad00000025de0000002d98474246')
+  assert.deepEqual(r, { id: 23, code: 1, what: 'TofLog', items: [{ ts: 1798199957, trigger: 3, mm: 173, kcps: 222 }] })
+  assert.deepEqual(C.response('0d0c0000001001'), { id: 12, code: 1, what: null })
+  assert.equal(C.response('0d0c00'), null)
+})
+
+test('protokol: okamžité měření a hodiny', () => {
+  assert.deepEqual(C.response('0d0500000010011a3a0a2a747970652e676f6f676c65617069732e636f6d2f526573706f6e7365476574436170546f665374617465120c0a0a0dab000000152c010000'),
+    { id: 5, code: 1, what: 'TofState', mm: 171, kcps: 300 })
+  assert.equal(C.response('0d0600000010011a3b0a2e747970652e676f6f676c65617069732e636f6d2f526573706f6e736547657443617054696d6553657474696e677312090a070883adc7e8aa34').ms, 1798199957123)
+})
+
+test('protokol: dotazy mají přesný tvar', () => {
+  assert.equal(C.request(0x40000001, 'TofState'), '0d01000040122b0a29747970652e676f6f676c65617069732e636f6d2f52657175657374476574436170546f665374617465')
+  assert.equal(C.request(7, 'TofLog', 1798199957), '0d0700000012380a27747970652e676f6f676c65617069732e636f6d2f52657175657374476574436170546f664c6f67120d0a0b0895b5b9d9061504000000')
 })

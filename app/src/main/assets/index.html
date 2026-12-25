@@ -46,16 +46,16 @@ code{font-size:12px;overflow-wrap:anywhere}
 const $ = id => document.getElementById(id)
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`)
 const A = window.Android || null
-const DEF = { bottle: null, capacity: 680, goal: 2000, minDrink: 30, cal: null, level: null, levelAt: 0, log: [] }
+const DEF = { bottle: null, capacity: 680, goal: 2000, minDrink: 30, cal: null, level: null, levelAt: 0, log: [], cursor: null }
 let S = { ...DEF }
 try { S = { ...DEF, ...JSON.parse(localStorage.hladina || '{}') } } catch (e) {}
+if (S.cal && S.cal.key !== 'mm') S.cal = null // kalibrace z verzí, které protokol neznaly
 const save = () => { try { localStorage.hladina = JSON.stringify(S) } catch (e) { toast('Data se nepodařilo uložit.') } }
 
 let tab = 'dnes', state = 'off', scanning = false, found = {}, auto = false, services = [], last = new Map(), battery = null
 let draft = null          // rozpracovaná kalibrace {steps, i}
-let probe = null          // právě probíhající měření {values, until}
+let probe = null          // právě probíhající měření (objekt), jinak null
 let scan = null           // řízený sken {i, until, count, keys, skipped, done}
-let buf = [], bufTimer = 0
 
 // Každý krok mění jednu věc, aby bylo z dat poznat, co na ni reaguje.
 const STEPS = [
@@ -88,10 +88,10 @@ window.event_ = e => {
   if (e.t === 'state') {
     state = e.s; if (e.error) toast(e.error)
     if (state !== 'on') {
-      if (probe) { clearTimeout(probe.timer); probe = null; mark('kalibrace přerušeno') }
+      session++
+      if (probe) { probe = null; mark('kalibrace přerušeno') }
       if (scan && scan.until) { stopStep(); mark(`krok ${STEPS[scan.i][0]} přerušeno`); toast('Spojení se přerušilo, krok je potřeba opakovat.') }
-      buf = []; clearTimeout(bufTimer)
-    }
+    } else sync(++session)
     return draw()
   }
   if (e.t === 'services') { services = e.list; return }
@@ -103,50 +103,111 @@ function value(e) {
   if (scan && scan.until) { scan.count++; (scan.keys[e.uuid] ||= new Set()).add(e.hex) }
   if (e.uuid.startsWith('00002a19')) { battery = parseInt(e.hex.slice(0, 2), 16); return head() }
   if (/^00002a..-0000-1000-8000-00805f9b34fb$/.test(e.uuid)) return
-  const sig = Core.signals(e.uuid, e.hex)
-  if (probe) { for (const k in sig) (probe.values[k] ||= []).push(sig[k]); return }
-  if (!S.cal || draft || (scan && !scan.done) || !(S.cal.key in sig)) return
-  const raw = sig[S.cal.key]
-  if (!Core.plausible(S.cal.curve, raw)) return
-  buf.push(Core.toMl(S.cal.curve, raw))
-  if (buf.length === 1) bufTimer = setTimeout(flush, 7000)
+  if (!e.uuid.startsWith('6e400003')) return
+  const r = Core.response(e.hex)
+  // Na stejném kanálu chodí i odpovědi pro aplikaci LARQ, ty se poznají podle čísla dotazu.
+  if (r && waits.has(r.id)) { const done = waits.get(r.id); waits.delete(r.id); done(r) }
 }
 
-function flush() {
-  const ml = Core.settle(buf); buf = []
-  if (ml === null) return
-  const r = Core.step(S.level, ml, S)
-  S.levelAt = Date.now()
-  if (r.type === 'none') { save(); return }
+// ---- dotazy na láhev ----
+let session = 0, offset = 0, askId = 0x40000000   // LARQ čísluje od nuly
+const waits = new Map()
+const sleep = ms => new Promise(r => setTimeout(r, ms))
+/** Vrátí odpověď, nebo null, když nepřijde do 6 s. */
+function ask(what, from) {
+  const id = askId++
+  return new Promise(resolve => {
+    waits.set(id, resolve)
+    setTimeout(() => { if (waits.delete(id)) resolve(null) }, 6000)
+    A.ask(Core.request(id, what, from))
+  })
+}
+const bottleNow = () => Math.floor((Date.now() - offset) / 1000)
+/** Dosavadní historie se přeskočí (první připojení, konec kalibrace). */
+function skipLog() { S.cursor = bottleNow(); S.level = null; save() }
+
+/** Stahuje z láhve historii měření, i z doby bez spojení, a potom čeká na nová. */
+async function sync(mine) {
+  const t = await ask('TimeSettings')
+  if (mine !== session) return
+  offset = t && t.ms ? Date.now() - t.ms : 0
+  if (S.cursor === null) skipLog()
+  else if (S.cursor > bottleNow() + 60) S.cursor = bottleNow() // hodiny láhve se vrátily zpět
+  let missed = 0
+  while (mine === session) {
+    if (probe) { await sleep(500); continue }
+    const n = await pull()
+    if (mine !== session) return
+    missed = n === null ? missed + 1 : 0
+    if (missed === 3) toast('Láhev na dotazy neodpovídá.')
+    if (n !== null && n >= Core.LOG_LIMIT) continue
+    await sleep(5000)
+  }
+}
+
+/** Načte z historie další nová měření. Vrátí jejich počet, nebo null, když láhev neodpoví. */
+async function pull() {
+  const mine = session, r = await ask('TofLog', S.cursor)
+  if (!r || mine !== session) return null
+  const items = (r.items || []).filter(x => x.ts > S.cursor)
+  if (items.length) {
+    items.forEach(measured)
+    S.cursor = Math.max(...items.map(x => x.ts))
+    save()
+    if (tab === 'dnes') draw()
+  }
+  return items.length
+}
+
+/** Jedno měření z historie láhve. Láhev měří sama po zavření víčka. */
+function measured(x) {
+  if (!x.trigger || !x.mm) return // 0 = měření na dotaz této aplikace
+  if (draft) { if (!draft.failed) draft.steps[draft.i].auto = x.mm; return }
+  if (!S.cal || !Core.plausible(S.cal.curve, x.mm)) return
+  const r = Core.step(S.level, Core.toMl(S.cal.curve, x.mm), S), ts = x.ts * 1000 + offset
+  S.levelAt = ts
+  if (r.type === 'none') return
   S.level = r.level
-  if (r.type === 'drink') S.log.push({ ts: Date.now(), ml: r.ml })
-  S.log = S.log.filter(x => x.ts > Date.now() - 90 * 864e5)
-  save()
-  if (tab === 'dnes') draw()
+  if (r.type === 'drink') S.log.push({ ts, ml: r.ml })
+  S.log = S.log.filter(y => y.ts > Date.now() - 90 * 864e5).sort((a, b) => a.ts - b.ts)
 }
 
 // ---- kalibrace ----
-function startCal() { draft = { i: 0, steps: Core.plan(S.capacity).map(ml => ({ ml, values: null })) }; draw() }
-function measure() {
+function startCal() { draft = { i: 0, steps: Core.plan(S.capacity).map(ml => ({ ml, raw: null, auto: null })) }; draw() }
+/** Pět měření na dotaz. Když láhev nereaguje, použije se měření, které provedla sama po zavření. */
+async function measure() {
   if (state !== 'on') return toast('Láhev není připojená.')
-  mark(`kalibrace ${draft.steps[draft.i].ml} začátek`)
-  probe = { values: {}, timer: setTimeout(endProbe, 12000) }; draw()
-}
-function endProbe() {
-  const v = probe.values; probe = null
-  mark(`kalibrace ${draft.steps[draft.i].ml} konec`)
-  if (!Object.keys(v).length) { toast('Láhev neposlala žádná data. Opakujte měření, nebo uložte diagnostiku.'); return draw() }
-  draft.steps[draft.i].values = v; draft.i++
-  if (draft.i === draft.steps.length) finishCal()
+  const mine = probe = {}, step = draft.steps[draft.i], mm = []
+  mark(`kalibrace ${step.ml} začátek`); draw()
+  for (let i = 0, missed = 0; i < 5 && missed < 2; i++) {
+    const r = await ask('TofState')
+    if (probe !== mine) return
+    if (r && r.mm) mm.push(r.mm); else missed++
+    await sleep(1200)
+    if (probe !== mine) return
+  }
+  if (mm.length < 3) {
+    while (await pull() >= Core.LOG_LIMIT) { /* další část historie */ }
+    if (probe !== mine) return
+  }
+  probe = null
+  mark(`kalibrace ${step.ml} konec`)
+  const raw = mm.length >= 3 ? Core.settle(mm, 8) : step.auto
+  if (raw === null) toast(mm.length >= 3 ? 'Měření kolísá. Postavte láhev na rovinu a opakujte.' : 'Láhev neposlala vzdálenost. Otevřete a zavřete víčko, počkejte 10 sekund a opakujte.')
+  else {
+    step.raw = raw; draft.i++
+    if (draft.i === draft.steps.length) finishCal()
+  }
   draw()
 }
 function finishCal() {
-  const best = Core.rank(draft.steps)[0]
-  if (!best) { draft.failed = true; return }
-  const points = draft.steps.map(s => ({ ml: s.ml, raw: Core.median(s.values[best.key]) }))
-  S.cal = { key: best.key, points, curve: Core.curve(points), error: Core.error(points), at: Date.now() }
-  S.level = S.cal.points.at(-1).ml; S.levelAt = Date.now()
-  draft = null; save(); toast('Kalibrace uložena.')
+  const points = draft.steps.map(s => ({ ml: s.ml, raw: s.raw })), full = Math.max(...points.map(p => p.ml))
+  // Hladina klesá, vzdálenost musí růst. Dvě sousední hodnoty se smí lišit jen o šum.
+  const s = [...points].sort((a, b) => a.ml - b.ml)
+  if (s[0].raw - s.at(-1).raw < 40 || s.some((p, i) => i && p.raw > s[i - 1].raw + 5)) { draft.failed = true; return }
+  S.cal = { key: 'mm', points, curve: Core.curve(points), error: Core.error(points), at: Date.now() }
+  const last = S.cal.points.at(-1).ml
+  draft = null; skipLog(); S.level = last; S.levelAt = Date.now(); save(); toast('Kalibrace uložena.')
 }
 
 // ---- řízený sken ----
@@ -172,17 +233,17 @@ const act = {
   disconnect: () => A.disconnect(),
   forget: () => { if (state !== 'off') A.disconnect(); S.bottle = null; save(); draw() },
   startCal, measure,
-  back: () => { draft.i--; draw() },
-  cancelCal: () => { if (probe) { clearTimeout(probe.timer); probe = null } draft = null; draw() },
+  back: () => { draft.i--; draft.steps[draft.i].auto = null; draw() },
+  cancelCal: () => { probe = null; draft = null; skipLog(); draw() },
   del: i => { S.log.splice(+i, 1); save(); draw() },
   add: () => { const v = +$('addMl').value; if (v > 0 && v <= 3000) { S.log.push({ ts: Date.now(), ml: Math.round(v) }); save(); draw() } else toast('Zadejte objem od 1 do 3000 ml.') },
-  startScan: () => { scan = { i: 0, count: 0, keys: {}, skipped: [], until: 0 }; draft = null; mark('sken začátek'); draw() },
+  startScan: () => { scan = { i: 0, count: 0, keys: {}, skipped: [], until: 0 }; mark('sken začátek'); draw() },
   startStep,
   skipStep: () => { scan.skipped.push(scan.i); mark(`krok ${STEPS[scan.i][0]} vynechán`); nextStep() },
   cancelScan: () => { if (!scan.done) { stopStep(); mark('sken zrušen') } scan = null; draw() },
   update: () => A && A.update(),
   report: () => A && A.save(JSON.stringify({ verze: A.version(), cas: new Date().toISOString(), nazev: S.bottle && S.bottle.name, kapacita: S.capacity,
-    sluzby: services, kalibrace: S.cal, rozpracovano: draft && draft.steps.map(s => ({ ml: s.ml, hodnoty: s.values })) }), $('larq').checked),
+    sluzby: services, kalibrace: S.cal, rozpracovano: draft && draft.steps, pozice: S.cursor, posunHodin: offset }), $('larq').checked),
 }
 document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b && !b.disabled) act[b.dataset.a](b.dataset.v) })
 document.addEventListener('change', e => {
@@ -202,10 +263,10 @@ function head() {
 }
 function connection() {
   if (state !== 'off') return ''
-  if (S.bottle) return `<section><h2>${esc(S.bottle.name || 'Láhev')}</h2><p class="dim">Aplikaci LARQ je vhodné předem ukončit, láhev obvykle udrží jen jedno spojení.</p>
+  if (S.bottle) return `<section><h2>${esc(S.bottle.name || 'Láhev')}</h2><p class="dim">Mějte láhev u telefonu. Když se připojení nedaří, ukončete aplikaci LARQ.</p>
     ${btn('reconnect', auto && scanning ? 'Hledání…' : 'Připojit', 'main wide', '', scanning)}${btn('forget', 'Vybrat jinou láhev', 'wide')}</section>`
   const list = Object.values(found).filter(d => d.name).sort((a, b) => /larq/i.test(b.name) - /larq/i.test(a.name) || b.rssi - a.rssi)
-  return `<section><h2>Výběr láhve</h2><p class="dim">Zavřete aplikaci LARQ a mějte láhev u telefonu.</p>
+  return `<section><h2>Výběr láhve</h2><p class="dim">Mějte láhev u telefonu. Když se připojení nedaří, ukončete aplikaci LARQ.</p>
     ${btn('scan', scanning ? 'Hledání…' : 'Hledat láhev', 'main wide', '', scanning)}
     <ul>${list.map(d => `<li><span class="g">${esc(d.name)}</span>${btn('pick', 'Vybrat', '', d.addr)}</li>`).join('')}</ul></section>`
 }
@@ -228,22 +289,22 @@ const views = {
       <label>Ruční zápis (ml)<input type="number" inputmode="numeric" id="addMl" value="250"></label>${btn('add', 'Přidat', 'wide')}</section>`
   },
   kal() {
-    if (draft && draft.failed) return `<section><h2>Senzor se v datech nenašel</h2><p>Žádná z hodnot, které láhev posílá sama, se nemění podle hladiny. Pravděpodobně je nutné o data nejdřív požádat, a k tomu chybí popis protokolu.</p>
-      <p class="dim">Diagnostika z tohoto měření pomůže protokol doplnit.</p>${btn('tab', 'Přejít na diagnostiku', 'main wide', 'dia')}${btn('startCal', 'Kalibrovat znovu', 'wide')}${btn('cancelCal', 'Ukončit', 'wide')}</section>`
+    if (draft && draft.failed) return `<section><h2>Kalibrace nevyšla</h2><p>Naměřená vzdálenost neodpovídá objemům: ${draft.steps.map(s => `${num(s.ml)} ml = ${num(s.raw)} mm`).join(', ')}. Od prázdné k plné láhvi má plynule klesat.</p>
+      <p class="dim">Při opakování kontrolujte, že je láhev zavřená a stojí na rovině.</p>${btn('tab', 'Přejít na diagnostiku', 'main wide', 'dia')}${btn('startCal', 'Kalibrovat znovu', 'wide')}${btn('cancelCal', 'Ukončit', 'wide')}</section>`
     if (draft) {
       const s = draft.steps[draft.i]
       return connection() + `<section><p class="dim">Krok ${draft.i + 1} z ${draft.steps.length}</p>
         <h2>${draft.i === 0 ? 'Láhev vyprázdněte' : draft.i === 1 ? `Naplňte na ${num(s.ml)} ml` : `Odlijte, aby zbylo ${num(s.ml)} ml`}</h2>
-        <p>Láhev zavřete, postavte na rovinu a počkejte na bílé bliknutí. Potom spusťte měření a 12 sekund s láhví nehýbejte.</p>
+        <p>Láhev zavřete, postavte na rovinu a počkejte na bílé bliknutí. Potom spusťte měření a do jeho konce s láhví nehýbejte.</p>
         <label>Skutečný objem (ml)<input type="number" inputmode="numeric" id="stepMl" value="${s.ml}"${probe ? ' disabled' : ''}></label>
         ${btn('measure', probe ? 'Měření…' : 'Změřit', 'main wide', '', !!probe || state !== 'on')}
         <div class="row">${draft.i ? btn('back', 'O krok zpět', 'wide', '', !!probe) : ''}${btn('cancelCal', 'Zrušit', 'wide')}</div></section>
-        <section><ul>${draft.steps.map((x, i) => `<li class="${i === draft.i ? 'now' : 'dim'}"><span class="g">${num(x.ml)} ml</span>${i < draft.i ? 'změřeno' : ''}</li>`).join('')}</ul></section>`
+        <section><ul>${draft.steps.map((x, i) => `<li class="${i === draft.i ? 'now' : 'dim'}"><span class="g">${num(x.ml)} ml</span>${i < draft.i ? `${num(x.raw)} mm` : ''}</li>`).join('')}</ul></section>`
     }
     const c = S.cal
     return connection() + (c ? `<section><h2>Platná kalibrace</h2><p>${new Date(c.at).toLocaleDateString('cs-CZ')}, ${c.points.length} bodů. ${Number.isFinite(c.error) ? `Největší odchylka mezi body: ${num(c.error)} ml.` : ''}</p>
-      <ul>${[...c.points].sort((a, b) => a.ml - b.ml).map(p => `<li><span class="g">${num(p.ml)} ml</span><span class="dim">senzor ${esc(+p.raw.toFixed(2))}</span></li>`).join('')}</ul></section>` : '') +
-      `<section><h2>${c ? 'Nová kalibrace' : 'Kalibrace'}</h2><p>Trvá asi 10 minut. Je potřeba voda bez ledu a kuchyňská váha: 1 g odpovídá 1 ml. Prázdnou láhev i s víčkem na váze vynulujte.</p>
+      <ul>${[...c.points].sort((a, b) => a.ml - b.ml).map(p => `<li><span class="g">${num(p.ml)} ml</span><span class="dim">${esc(+p.raw.toFixed(1))} mm</span></li>`).join('')}</ul></section>` : '') +
+      `<section><h2>${c ? 'Nová kalibrace' : 'Kalibrace'}</h2><p>Trvá asi 10 minut. Je potřeba voda bez ledu a kuchyňská váha: 1 g odpovídá 1 ml. Prázdnou láhev i s víčkem na váze vynulujte.</p><p class="dim">Aplikace LARQ může odlévání při kalibraci započítat jako pití.</p>
       ${field('capacity', 'Objem láhve (ml)')}${btn('startCal', 'Začít', 'main wide', '', state !== 'on')}${state !== 'on' ? '<p class="dim" style="margin-top:8px">Nejdřív připojte láhev.</p>' : ''}</section>`
   },
   dia() {

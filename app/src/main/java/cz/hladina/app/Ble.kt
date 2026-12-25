@@ -20,8 +20,8 @@ import org.json.JSONObject
 import java.util.UUID
 
 /**
- * Spojení s láhví. Pouze čte a přihlašuje odběr oznámení. Do vlastních charakteristik láhve
- * nic nezapisuje a služby pro nahrání firmwaru úplně vynechává.
+ * Spojení s láhví. Čte, přihlašuje odběr oznámení a posílá jen dotazy na data (viz [ask]).
+ * Nastavení láhve nemění a služby pro nahrání firmwaru úplně vynechává.
  * Všechen stav se mění jen na hlavním vlákně.
  */
 @SuppressLint("MissingPermission")
@@ -32,6 +32,7 @@ class Ble(private val ctx: Context, private val emit: (JSONObject) -> Unit) {
     private var gatt: BluetoothGatt? = null
     private var scanning = false
     private var ready = false
+    private var started = false
 
     /** Reklamní pakety z posledního hledání podle adresy. Do záznamu jdou jen pakety vybrané láhve. */
     private val adverts = HashMap<String, LinkedHashMap<String, JSONObject>>()
@@ -94,6 +95,7 @@ class Ble(private val ctx: Context, private val emit: (JSONObject) -> Unit) {
         failures.clear()
         current = null
         ready = false
+        started = false
         gatt?.let { it.disconnect(); it.close() }
         gatt = null
     }
@@ -113,6 +115,20 @@ class Ble(private val ctx: Context, private val emit: (JSONObject) -> Unit) {
     }
     private fun done() { main.removeCallbacks(timeout); current = null; pump() }
 
+    /** Pošle dotaz. Projde jen čtecí zpráva RequestGetCap…, žádné nastavení ani povel. */
+    fun ask(hex: String) {
+        val g = gatt ?: return
+        val bytes = hex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
+        if (!ready || !isQuestion(bytes)) return ev("err", "op" to "ask", "error" to "dotaz neodeslán")
+        val c = g.getService(SERVICE)?.getCharacteristic(REQUEST) ?: return ev("err", "op" to "ask", "error" to "láhev nemá datovou službu")
+        ev("ask", "hex" to hex)
+        add("ask") {
+            c.writeType = BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+            c.value = bytes
+            g.writeCharacteristic(c)
+        }
+    }
+
     /** Opakované čtení vlastních charakteristik láhve. */
     private val poll = object : Runnable {
         override fun run() {
@@ -131,6 +147,9 @@ class Ble(private val ctx: Context, private val emit: (JSONObject) -> Unit) {
         (BluetoothGattCharacteristic.PROPERTY_NOTIFY or BluetoothGattCharacteristic.PROPERTY_INDICATE) != 0
 
     private fun setup(g: BluetoothGatt) {
+        // Služby se mohou ohlásit dvakrát, když láhev současně používá aplikace LARQ.
+        if (started) return
+        started = true
         val list = JSONArray()
         for (s in g.services) {
             val chars = JSONArray()
@@ -187,6 +206,9 @@ class Ble(private val ctx: Context, private val emit: (JSONObject) -> Unit) {
         override fun onCharacteristicRead(g: BluetoothGatt, c: BluetoothGattCharacteristic, value: ByteArray, status: Int) = read(g, c, value, status)
         override fun onCharacteristicChanged(g: BluetoothGatt, c: BluetoothGattCharacteristic) = changed(g, c, c.value?.copyOf())
         override fun onCharacteristicChanged(g: BluetoothGatt, c: BluetoothGattCharacteristic, value: ByteArray) = changed(g, c, value)
+        override fun onCharacteristicWrite(g: BluetoothGatt, c: BluetoothGattCharacteristic, status: Int) {
+            on(g) { if (status != BluetoothGatt.GATT_SUCCESS) ev("err", "op" to "ask", "status" to status); done() }
+        }
         override fun onDescriptorRead(g: BluetoothGatt, d: BluetoothGattDescriptor, status: Int) = label(g, d, d.value?.copyOf(), status)
         override fun onDescriptorRead(g: BluetoothGatt, d: BluetoothGattDescriptor, status: Int, value: ByteArray) = label(g, d, value, status)
         override fun onDescriptorWrite(g: BluetoothGatt, d: BluetoothGattDescriptor, status: Int) {
@@ -210,6 +232,16 @@ class Ble(private val ctx: Context, private val emit: (JSONObject) -> Unit) {
         private val CCCD: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
         /** Textový popis charakteristiky, pokud ho výrobce vyplnil. */
         private val LABEL: UUID = UUID.fromString("00002901-0000-1000-8000-00805f9b34fb")
+        private val SERVICE: UUID = UUID.fromString("6e400001-b5a3-f393-e0a9-e50e24dcca9e")
+        private val REQUEST: UUID = UUID.fromString("6e400002-b5a3-f393-e0a9-e50e24dcca9e")
+        private val QUESTIONS = listOf("TofLog", "TofState", "TimeSettings").map { "type.googleapis.com/RequestGetCap$it" }
+
+        /** CapBleRequest: 0d + 4 bajty čísla, 12 + délka, 0a + délka názvu, název. Název musí být přesně jeden z povolených. */
+        fun isQuestion(b: ByteArray): Boolean {
+            if (b.size < 9 || b[0].toInt() != 0x0d || b[5].toInt() != 0x12 || b[6].toInt() != b.size - 7 || b[7].toInt() != 0x0a) return false
+            val end = 9 + b[8]
+            return end in 9..b.size && String(b, 9, end - 9, Charsets.US_ASCII) in QUESTIONS
+        }
         private const val READY = "ready"
         private fun ByteArray.hex() = joinToString("") { "%02x".format(it) }
         private const val SIG = "-0000-1000-8000-00805f9b34fb"

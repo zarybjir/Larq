@@ -3,3 +3,5 @@ build/
 *.jks
 *.p12
 podpis*
+*.zip
+*.jsonl

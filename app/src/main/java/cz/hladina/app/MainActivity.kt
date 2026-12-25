@@ -5,6 +5,7 @@ import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import android.webkit.JavascriptInterface
@@ -24,12 +25,15 @@ private const val SAVE_REPORT = 2
 class MainActivity : Activity() {
     private lateinit var ui: WebView
     private lateinit var ble: Ble
+    private lateinit var record: Record
     private var report = ""
     private var withLarq = false
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
-        ble = Ble(this) { send(it) }
+        record = Record(filesDir)
+        record.add(JSONObject().put("t", "start").put("verze", BuildConfig.VERSION_NAME).put("android", Build.VERSION.SDK_INT).put("telefon", Build.MODEL))
+        ble = Ble(this) { record.add(it); send(it) }
         ui = WebView(this).apply {
             settings.javaScriptEnabled = true
             settings.domStorageEnabled = true
@@ -95,6 +99,7 @@ class MainActivity : Activity() {
                 zip.putNextEntry(ZipEntry("zaznam.json"))
                 zip.write(report.toByteArray())
                 zip.closeEntry()
+                record.copyTo(zip)
                 if (withLarq) {
                     say("Ukládání, může trvat i minutu…")
                     for (path in larqApks()) ZipFile(File(path)).use { apk ->
@@ -108,7 +113,9 @@ class MainActivity : Activity() {
                     }
                 }
             }
-            say(if (withLarq && parts == 0) "Uloženo jen se záznamem. Aplikace LARQ v telefonu není." else "Diagnostika uložena.")
+            val size = contentResolver.openFileDescriptor(uri, "r")?.use { it.statSize } ?: 0
+            say((if (withLarq && parts == 0) "Uloženo jen se záznamem. Aplikace LARQ v telefonu není." else "Diagnostika uložena.") +
+                if (size > 0) " Velikost %.1f MB.".format(size / 1e6) else "")
         } catch (e: Exception) {
             say("Uložení se nezdařilo: ${e.message}")
         }
@@ -122,6 +129,8 @@ class MainActivity : Activity() {
         @JavascriptInterface fun stopScan() = runOnUiThread { ble.stopScan() }
         @JavascriptInterface fun connect(address: String) = runOnUiThread { ble.connect(address) }
         @JavascriptInterface fun disconnect() = runOnUiThread { ble.disconnect() }
+        /** Značka do záznamu: co se s láhví právě děje. */
+        @JavascriptInterface fun mark(text: String) = runOnUiThread { record.add(JSONObject().put("t", "mark").put("text", text)) }
         @JavascriptInterface fun update() = Updater.run(this@MainActivity)
         @JavascriptInterface fun version(): String = BuildConfig.VERSION_NAME
         @JavascriptInterface fun save(text: String, larq: Boolean) = runOnUiThread {

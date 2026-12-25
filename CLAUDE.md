@@ -5,11 +5,14 @@ Aplikace pro Android, která měří pití z láhve LARQ PureVis 2 vlastní kali
 - Testy výpočtů: `node --test`
 - Jeden test: `node --test --test-name-pattern="křivka"`
 - Obrazovky se simulovanou láhví: `python3 nastroje/simulace.py` (Playwright a Chrome, snímky v /tmp)
+- Rozbor diagnostiky z telefonu: `node nastroje/rozbor.js hladina-diagnostika.zip`
 - APK: sestaví GitHub Actions po pushi do main a vydá ho jako Release. Místně `gradle assembleDebug`, jen pokud je k dispozici Android SDK.
 
 # Struktura
 - `app/src/main/assets/core.js`: všechny výpočty, bez závislosti na telefonu. Každá změna má mít test.
 - `app/src/main/assets/index.html`: obrazovky a stav (localStorage, klíč `hladina`).
+- `Record.kt`: průběžný záznam do souboru `scan.jsonl`.
+- `nastroje/rozbor.js`: rozbor záznamu, výpočty bere z `core.js`.
 - `Ble.kt`: Bluetooth. `MainActivity.kt`: most `Android.*` a události `event_()`. `Updater.kt`: aktualizace z Releases.
 
 # Pravidla
@@ -28,10 +31,11 @@ Aplikace pro Android, která měří pití z láhve LARQ PureVis 2 vlastní kali
 
 # Další krok
 Uživatel dodá `hladina-diagnostika.zip` (tlačítko Uložit diagnostiku). Obsah:
-- `zaznam.json`: `sluzby` (UUID, vlastnosti), `zaznam` ([čas, UUID, hex, oznámení]), `rozpracovano` (hodnoty podle známých objemů).
+- `scan.jsonl` a `scan-starsi.jsonl`: jedna událost na řádek, `ts` je čas v ms. Typy `t`: `start`, `adv` (reklamní paket), `services`, `desc` (popisek), `mtu`, `notify`, `value` (`hex`, `push` = oznámení), `err`, `state` (`bond` 12 = spárováno), `mark` (značky `krok … začátek/konec` a `kalibrace <ml> začátek/konec`).
+- `zaznam.json`: `sluzby`, `kalibrace`, `rozpracovano` (hodnoty podle známých objemů).
 - `larq/`: dex nebo jiný kód aplikace LARQ. Hledat UUID, třídy zpráv protobuf a sestavení požadavku na data.
 
-Podle toho:
-1. Když kalibrace signál našla sama, ověřit ho proti `zaznam.json` a nic nepřidávat.
+Nejdřív spustit `nastroje/rozbor.js`. Podle výsledku:
+1. Když kalibrace signál našla sama, ověřit ho proti `scan.jsonl` a nic nepřidávat.
 2. Jinak popsat protokol v `PROTOKOL.md` s odkazem na doklad, doplnit požadavek do `Ble.kt` a přidat test s reálnou zprávou do `test/`.
 3. Když LARQ v telefonu není nebo je kód nečitelný, použít záznam Bluetooth z Androidu (Možnosti pro vývojáře, protokol HCI snoop).

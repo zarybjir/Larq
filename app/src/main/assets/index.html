@@ -51,10 +51,23 @@ let S = { ...DEF }
 try { S = { ...DEF, ...JSON.parse(localStorage.hladina || '{}') } } catch (e) {}
 const save = () => { try { localStorage.hladina = JSON.stringify(S) } catch (e) { toast('Data se nepodařilo uložit.') } }
 
-let tab = 'dnes', state = 'off', scanning = false, found = {}, auto = false, services = [], trace = [], battery = null
+let tab = 'dnes', state = 'off', scanning = false, found = {}, auto = false, services = [], last = new Map(), battery = null
 let draft = null          // rozpracovaná kalibrace {steps, i}
 let probe = null          // právě probíhající měření {values, until}
+let scan = null           // řízený sken {i, until, count, keys, skipped, done}
 let buf = [], bufTimer = 0
+
+// Každý krok mění jednu věc, aby bylo z dat poznat, co na ni reaguje.
+const STEPS = [
+  ['klid', 'Láhev v klidu', 'Zavřenou láhev postavte na stůl a nehýbejte s ní.'],
+  ['naklon', 'Naklonění', 'Zavřenou láhev během měření několikrát nakloňte jako při pití. Potom ji postavte.'],
+  ['vicko', 'Víčko', 'Během měření víčko sejměte, chvíli počkejte a znovu ho nasaďte. Láhev potom stojí.'],
+  ['ubrano', 'Ubrání vody', 'Nejdřív odlijte asi 200 ml, láhev zavřete a postavte. Teprve potom spusťte krok.'],
+  ['doplneno', 'Doplnění vody', 'Nejdřív láhev doplňte, zavřete a postavte. Teprve potom spusťte krok.'],
+  ['tlacitko', 'Čištění', 'Víčko musí být nasazené. Během měření na něm spusťte běžné čištění. Když láhev nereaguje, nevadí.'],
+]
+const STEP_MS = 25000
+const mark = t => { if (A && A.mark) A.mark(t) }
 
 const day = t => new Date(t).toDateString()
 const num = v => Math.round(v).toLocaleString('cs-CZ')
@@ -74,7 +87,11 @@ window.event_ = e => {
   }
   if (e.t === 'state') {
     state = e.s; if (e.error) toast(e.error)
-    if (state !== 'on') { if (probe) { clearTimeout(probe.timer); probe = null } buf = []; clearTimeout(bufTimer) }
+    if (state !== 'on') {
+      if (probe) { clearTimeout(probe.timer); probe = null; mark('kalibrace přerušeno') }
+      if (scan && scan.until) { stopStep(); mark(`krok ${STEPS[scan.i][0]} přerušeno`); toast('Spojení se přerušilo, krok je potřeba opakovat.') }
+      buf = []; clearTimeout(bufTimer)
+    }
     return draw()
   }
   if (e.t === 'services') { services = e.list; return }
@@ -82,12 +99,13 @@ window.event_ = e => {
 }
 
 function value(e) {
-  trace.push([e.ts, e.uuid, e.hex, e.push ? 1 : 0]); if (trace.length > 1500) trace.splice(0, 500)
+  last.set(e.uuid, [e.ts, e.hex])
+  if (scan && scan.until) { scan.count++; (scan.keys[e.uuid] ||= new Set()).add(e.hex) }
   if (e.uuid.startsWith('00002a19')) { battery = parseInt(e.hex.slice(0, 2), 16); return head() }
   if (/^00002a..-0000-1000-8000-00805f9b34fb$/.test(e.uuid)) return
   const sig = Core.signals(e.uuid, e.hex)
   if (probe) { for (const k in sig) (probe.values[k] ||= []).push(sig[k]); return }
-  if (!S.cal || draft || !(S.cal.key in sig)) return
+  if (!S.cal || draft || (scan && !scan.done) || !(S.cal.key in sig)) return
   const raw = sig[S.cal.key]
   if (!Core.plausible(S.cal.curve, raw)) return
   buf.push(Core.toMl(S.cal.curve, raw))
@@ -111,10 +129,12 @@ function flush() {
 function startCal() { draft = { i: 0, steps: Core.plan(S.capacity).map(ml => ({ ml, values: null })) }; draw() }
 function measure() {
   if (state !== 'on') return toast('Láhev není připojená.')
+  mark(`kalibrace ${draft.steps[draft.i].ml} začátek`)
   probe = { values: {}, timer: setTimeout(endProbe, 12000) }; draw()
 }
 function endProbe() {
   const v = probe.values; probe = null
+  mark(`kalibrace ${draft.steps[draft.i].ml} konec`)
   if (!Object.keys(v).length) { toast('Láhev neposlala žádná data. Opakujte měření, nebo uložte diagnostiku.'); return draw() }
   draft.steps[draft.i].values = v; draft.i++
   if (draft.i === draft.steps.length) finishCal()
@@ -129,6 +149,20 @@ function finishCal() {
   draft = null; save(); toast('Kalibrace uložena.')
 }
 
+// ---- řízený sken ----
+function stopStep() { clearTimeout(scan.timer); clearInterval(scan.tick); scan.until = 0 }
+function startStep() {
+  if (state !== 'on') return toast('Láhev není připojená.')
+  mark(`krok ${STEPS[scan.i][0]} začátek`)
+  scan.until = Date.now() + STEP_MS
+  scan.timer = setTimeout(endStep, STEP_MS)
+  scan.tick = setInterval(() => { const el = $('left'); if (el) el.textContent = left() }, 1000)
+  draw()
+}
+function endStep() { stopStep(); mark(`krok ${STEPS[scan.i][0]} konec`); nextStep() }
+function nextStep() { scan.i++; if (scan.i === STEPS.length) { scan.done = true; mark('sken konec') } draw() }
+const left = () => `Měření, zbývá ${Math.max(0, Math.ceil((scan.until - Date.now()) / 1000))} s`
+
 // ---- akce ----
 const act = {
   tab: t => { tab = t; draw(); scrollTo(0, 0) },
@@ -142,9 +176,13 @@ const act = {
   cancelCal: () => { if (probe) { clearTimeout(probe.timer); probe = null } draft = null; draw() },
   del: i => { S.log.splice(+i, 1); save(); draw() },
   add: () => { const v = +$('addMl').value; if (v > 0 && v <= 3000) { S.log.push({ ts: Date.now(), ml: Math.round(v) }); save(); draw() } else toast('Zadejte objem od 1 do 3000 ml.') },
+  startScan: () => { scan = { i: 0, count: 0, keys: {}, skipped: [], until: 0 }; draft = null; mark('sken začátek'); draw() },
+  startStep,
+  skipStep: () => { scan.skipped.push(scan.i); mark(`krok ${STEPS[scan.i][0]} vynechán`); nextStep() },
+  cancelScan: () => { if (!scan.done) { stopStep(); mark('sken zrušen') } scan = null; draw() },
   update: () => A && A.update(),
   report: () => A && A.save(JSON.stringify({ verze: A.version(), cas: new Date().toISOString(), nazev: S.bottle && S.bottle.name, kapacita: S.capacity,
-    sluzby: services, kalibrace: S.cal, rozpracovano: draft && draft.steps.map(s => ({ ml: s.ml, hodnoty: s.values })), zaznam: trace }), $('larq').checked),
+    sluzby: services, kalibrace: S.cal, rozpracovano: draft && draft.steps.map(s => ({ ml: s.ml, hodnoty: s.values })) }), $('larq').checked),
 }
 document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b && !b.disabled) act[b.dataset.a](b.dataset.v) })
 document.addEventListener('change', e => {
@@ -209,8 +247,19 @@ const views = {
       ${field('capacity', 'Objem láhve (ml)')}${btn('startCal', 'Začít', 'main wide', '', state !== 'on')}${state !== 'on' ? '<p class="dim" style="margin-top:8px">Nejdřív připojte láhev.</p>' : ''}</section>`
   },
   dia() {
-    const last = new Map(); for (const [ts, u, h] of trace) last.set(u, [ts, h])
-    return connection() + `<section><h2>Diagnostika</h2><p>Uloží záznam komunikace s láhví do souboru ZIP. Nikam se neodesílá.</p>
+    if (scan && !scan.done) {
+      const [, name, text] = STEPS[scan.i]
+      return connection() + `<section><p class="dim">Krok ${scan.i + 1} z ${STEPS.length}</p><h2>${name}</h2><p>${text}</p>
+        <button class="main wide" data-a="startStep"${scan.until || state !== 'on' ? ' disabled' : ''}><span id="left">${scan.until ? left() : 'Spustit krok'}</span></button>
+        <div class="row">${btn('skipStep', 'Vynechat', 'wide', '', !!scan.until)}${btn('cancelScan', 'Zrušit', 'wide')}</div></section>
+        <section><ul>${STEPS.map((x, i) => `<li class="${i === scan.i ? 'now' : 'dim'}"><span class="g">${x[1]}</span>${i >= scan.i ? '' : scan.skipped.includes(i) ? 'vynecháno' : 'hotovo'}</li>`).join('')}</ul></section>`
+    }
+    const kinds = scan ? Object.values(scan.keys) : [], moving = kinds.filter(k => k.size > 1).length
+    return connection() + `<section><h2>Sken láhve</h2>${scan ? `<p>Sken je hotový. Zpráv: ${num(scan.count)}, zdrojů dat: ${kinds.length}, z toho se měnilo: ${moving}.</p>
+      <p>${moving ? 'Další krok: uložit diagnostiku níže.' : 'Láhev sama neposílá nic, co by se měnilo. Diagnostika je i tak potřebná k určení protokolu.'}</p>`
+      : `<p>Šest krátkých kroků, asi 5 minut. Zaznamená se, co láhev posílá při pohybu, otevření a změně hladiny.</p><p class="dim">Láhev naplňte alespoň do poloviny.</p>`}
+      ${btn('startScan', scan ? 'Opakovat sken' : 'Začít sken', scan ? 'wide' : 'main wide', '', state !== 'on')}${state !== 'on' ? '<p class="dim" style="margin-top:8px">Nejdřív připojte láhev.</p>' : ''}</section>
+      <section><h2>Diagnostika</h2><p>Uloží záznam komunikace s láhví do souboru ZIP. Nikam se neodesílá. Může obsahovat výrobní číslo láhve.</p>
       <label><span>Přidat části aplikace LARQ z tohoto telefonu, které popisují protokol</span><input type="checkbox" id="larq" checked></label>${btn('report', 'Uložit diagnostiku', 'main wide')}</section>
       <section><h2>Nastavení</h2>${field('goal', 'Denní cíl (ml)')}${field('minDrink', 'Nejmenší napití (ml)')}<p class="dim">Menší doušky se sčítají, dokud této hodnoty nedosáhnou.</p>
       ${state === 'on' ? btn('disconnect', 'Odpojit láhev', 'wide') : ''}${btn('update', 'Zkontrolovat aktualizaci', 'wide')}<p class="dim" style="margin:12px 0 0">Verze ${esc(A ? A.version() : 'náhled')}</p></section>

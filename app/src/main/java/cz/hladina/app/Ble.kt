@@ -33,7 +33,12 @@ class Ble(private val ctx: Context, private val emit: (JSONObject) -> Unit) {
     private var scanning = false
     private var ready = false
 
-    private class Op(val run: () -> Boolean)
+    /** Reklamní pakety z posledního hledání podle adresy. Do záznamu jdou jen pakety vybrané láhve. */
+    private val adverts = HashMap<String, LinkedHashMap<String, JSONObject>>()
+    /** Kolikrát po sobě selhalo čtení charakteristiky. Po třech pokusech se do odpojení přeskakuje. */
+    private val failures = HashMap<BluetoothGattCharacteristic, Int>()
+
+    private class Op(val name: String, val run: () -> Boolean)
     private val queue = ArrayDeque<Op>()
     private var current: Op? = null
 
@@ -42,6 +47,10 @@ class Ble(private val ctx: Context, private val emit: (JSONObject) -> Unit) {
 
     private val scanCallback = object : ScanCallback() {
         override fun onScanResult(callbackType: Int, r: ScanResult) {
+            val hex = r.scanRecord?.bytes?.hex() ?: ""
+            val seen = adverts.getOrPut(r.device.address) { LinkedHashMap() }
+            if (hex !in seen && seen.size < 100) seen[hex] = JSONObject().put("t", "adv").put("ts", System.currentTimeMillis())
+                .put("name", r.scanRecord?.deviceName ?: r.device.name ?: "").put("rssi", r.rssi).put("hex", hex)
             ev("found", "addr" to r.device.address, "name" to (r.scanRecord?.deviceName ?: r.device.name ?: ""), "rssi" to r.rssi)
         }
         override fun onScanFailed(errorCode: Int) { main.post { scanning = false; ev("scan", "on" to false, "error" to "Hledání selhalo (kód $errorCode).") } }
@@ -53,6 +62,7 @@ class Ble(private val ctx: Context, private val emit: (JSONObject) -> Unit) {
         val scanner = adapter?.takeIf { it.isEnabled }?.bluetoothLeScanner
             ?: return ev("scan", "on" to false, "error" to "Bluetooth je vypnutý.")
         scanning = true
+        adverts.clear()
         ev("scan", "on" to true)
         scanner.startScan(null, ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), scanCallback)
         main.postDelayed(scanEnd, 25_000)
@@ -72,6 +82,8 @@ class Ble(private val ctx: Context, private val emit: (JSONObject) -> Unit) {
         val device = runCatching { adapter?.getRemoteDevice(address) }.getOrNull()
             ?: return ev("state", "s" to "off", "error" to "Láhev se nepodařilo otevřít.")
         ev("state", "s" to "connecting")
+        adverts[address]?.values?.forEach(emit)
+        adverts.clear()
         gatt = device.connectGatt(ctx, false, callback, BluetoothDevice.TRANSPORT_LE)
     }
 
@@ -79,6 +91,7 @@ class Ble(private val ctx: Context, private val emit: (JSONObject) -> Unit) {
         main.removeCallbacks(poll)
         main.removeCallbacks(timeout)
         queue.clear()
+        failures.clear()
         current = null
         ready = false
         gatt?.let { it.disconnect(); it.close() }
@@ -88,13 +101,14 @@ class Ble(private val ctx: Context, private val emit: (JSONObject) -> Unit) {
     fun disconnect() { close(); ev("state", "s" to "off") }
 
     // Bluetooth zvládá jednu operaci naráz, další čekají ve frontě.
-    private fun add(run: () -> Boolean) { queue.add(Op(run)); pump() }
-    private val timeout = Runnable { done() }
+    private fun add(name: String, run: () -> Boolean) { queue.add(Op(name, run)); pump() }
+    private val timeout = Runnable { ev("err", "op" to current?.name, "error" to "bez odpovědi"); done() }
     private fun pump() {
         while (current == null) {
             val op = queue.removeFirstOrNull() ?: return
             current = op
-            if (op.run()) main.postDelayed(timeout, 5_000) else current = null
+            if (op.run()) main.postDelayed(timeout, 5_000)
+            else { current = null; if (op.name != READY) ev("err", "op" to op.name, "error" to "odmítnuto telefonem") }
         }
     }
     private fun done() { main.removeCallbacks(timeout); current = null; pump() }
@@ -105,8 +119,8 @@ class Ble(private val ctx: Context, private val emit: (JSONObject) -> Unit) {
             val g = gatt ?: return
             if (ready && queue.isEmpty() && current == null) {
                 g.services.filter { !isStandard(it.uuid) && !isFirmware(it.uuid) }
-                    .flatMap { it.characteristics }.filter { it.canRead() }
-                    .forEach { c -> add { g.readCharacteristic(c) } }
+                    .flatMap { it.characteristics }.filter { it.canRead() && (failures[it] ?: 0) < 3 }
+                    .forEach { c -> add("read ${c.uuid}") { g.readCharacteristic(c) } }
             }
             main.postDelayed(this, 2_000)
         }
@@ -120,16 +134,18 @@ class Ble(private val ctx: Context, private val emit: (JSONObject) -> Unit) {
         val list = JSONArray()
         for (s in g.services) {
             val chars = JSONArray()
-            for (c in s.characteristics) chars.put(JSONObject().put("uuid", c.uuid.toString()).put("props", c.properties))
+            for (c in s.characteristics) chars.put(JSONObject().put("uuid", c.uuid.toString()).put("props", c.properties)
+                .put("desc", JSONArray(c.descriptors.map { it.uuid.toString() })))
             list.put(JSONObject().put("uuid", s.uuid.toString()).put("firmware", isFirmware(s.uuid)).put("chars", chars))
         }
         ev("services", "list" to list)
         for (s in g.services) {
             if (isFirmware(s.uuid)) continue
             for (c in s.characteristics) {
-                if (c.canRead()) add { g.readCharacteristic(c) }
+                if (c.canRead()) add("read ${c.uuid}") { g.readCharacteristic(c) }
+                c.getDescriptor(LABEL)?.let { d -> add("desc ${c.uuid}") { g.readDescriptor(d) } }
                 val d = c.getDescriptor(CCCD)
-                if (c.canNotify() && d != null) add {
+                if (c.canNotify() && d != null) add("notify ${c.uuid}") {
                     g.setCharacteristicNotification(c, true)
                     d.value = if (c.properties and BluetoothGattCharacteristic.PROPERTY_NOTIFY != 0)
                         BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE else BluetoothGattDescriptor.ENABLE_INDICATION_VALUE
@@ -137,13 +153,13 @@ class Ble(private val ctx: Context, private val emit: (JSONObject) -> Unit) {
                 }
             }
         }
-        add { ready = true; ev("state", "s" to "on"); false }
+        add(READY) { ready = true; ev("state", "s" to "on", "bond" to g.device.bondState); false }
         main.postDelayed(poll, 2_000)
     }
 
     private fun value(c: BluetoothGattCharacteristic, bytes: ByteArray?, push: Boolean) {
-        val hex = bytes?.joinToString("") { "%02x".format(it) } ?: return
-        ev("value", "uuid" to c.uuid.toString(), "hex" to hex, "push" to push, "ts" to System.currentTimeMillis())
+        val hex = bytes?.hex() ?: return
+        ev("value", "uuid" to c.uuid.toString(), "srv" to c.service?.uuid?.toString(), "hex" to hex, "push" to push, "ts" to System.currentTimeMillis())
     }
 
     private val callback = object : BluetoothGattCallback() {
@@ -159,26 +175,43 @@ class Ble(private val ctx: Context, private val emit: (JSONObject) -> Unit) {
                 }
             }
         }
-        override fun onMtuChanged(g: BluetoothGatt, mtu: Int, status: Int) { on(g) { if (g.services.isEmpty()) g.discoverServices() } }
+        override fun onMtuChanged(g: BluetoothGatt, mtu: Int, status: Int) { on(g) { ev("mtu", "mtu" to mtu, "status" to status); if (g.services.isEmpty()) g.discoverServices() } }
         override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
             on(g) {
                 if (status == BluetoothGatt.GATT_SUCCESS) setup(g)
                 else { close(); ev("state", "s" to "off", "error" to "Služby láhve se nepodařilo načíst (kód $status).") }
             }
         }
-        override fun onCharacteristicRead(g: BluetoothGatt, c: BluetoothGattCharacteristic, status: Int) {
-            val bytes = c.value?.copyOf()
-            on(g) { if (status == BluetoothGatt.GATT_SUCCESS) value(c, bytes, false); done() }
+        // Android 13 a novější volá varianty s hodnotou v parametru, starší verze ty bez ní.
+        override fun onCharacteristicRead(g: BluetoothGatt, c: BluetoothGattCharacteristic, status: Int) = read(g, c, c.value?.copyOf(), status)
+        override fun onCharacteristicRead(g: BluetoothGatt, c: BluetoothGattCharacteristic, value: ByteArray, status: Int) = read(g, c, value, status)
+        override fun onCharacteristicChanged(g: BluetoothGatt, c: BluetoothGattCharacteristic) = changed(g, c, c.value?.copyOf())
+        override fun onCharacteristicChanged(g: BluetoothGatt, c: BluetoothGattCharacteristic, value: ByteArray) = changed(g, c, value)
+        override fun onDescriptorRead(g: BluetoothGatt, d: BluetoothGattDescriptor, status: Int) = label(g, d, d.value?.copyOf(), status)
+        override fun onDescriptorRead(g: BluetoothGatt, d: BluetoothGattDescriptor, status: Int, value: ByteArray) = label(g, d, value, status)
+        override fun onDescriptorWrite(g: BluetoothGatt, d: BluetoothGattDescriptor, status: Int) {
+            on(g) { ev("notify", "uuid" to d.characteristic.uuid.toString(), "status" to status); done() }
         }
-        override fun onCharacteristicChanged(g: BluetoothGatt, c: BluetoothGattCharacteristic) {
-            val bytes = c.value?.copyOf()
-            on(g) { value(c, bytes, true) }
+
+        private fun read(g: BluetoothGatt, c: BluetoothGattCharacteristic, bytes: ByteArray?, status: Int) {
+            on(g) {
+                if (status == BluetoothGatt.GATT_SUCCESS) { failures.remove(c); value(c, bytes, false) }
+                else { failures[c] = (failures[c] ?: 0) + 1; ev("err", "op" to "read ${c.uuid}", "status" to status) }
+                done()
+            }
         }
-        override fun onDescriptorWrite(g: BluetoothGatt, d: BluetoothGattDescriptor, status: Int) { on(g) { done() } }
+        private fun changed(g: BluetoothGatt, c: BluetoothGattCharacteristic, bytes: ByteArray?) { on(g) { value(c, bytes, true) } }
+        private fun label(g: BluetoothGatt, d: BluetoothGattDescriptor, bytes: ByteArray?, status: Int) {
+            on(g) { ev("desc", "uuid" to d.characteristic.uuid.toString(), "status" to status, "text" to bytes?.toString(Charsets.UTF_8)); done() }
+        }
     }
 
     companion object {
         private val CCCD: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
+        /** Textový popis charakteristiky, pokud ho výrobce vyplnil. */
+        private val LABEL: UUID = UUID.fromString("00002901-0000-1000-8000-00805f9b34fb")
+        private const val READY = "ready"
+        private fun ByteArray.hex() = joinToString("") { "%02x".format(it) }
         private const val SIG = "-0000-1000-8000-00805f9b34fb"
 
         /** Obecné služby Bluetooth (název, výrobce, baterie): stačí přečíst jednou. */

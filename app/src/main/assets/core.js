@@ -75,6 +75,20 @@ const Core = (() => {
   }
 
   /**
+   * Čas nebo čítač: láhev stojí, a hodnota přesto v měřeních stále roste (nebo stále klesá).
+   * Senzor v klidu kolísá na obě strany. Několik výjimek je povoleno kvůli přetečení bajtu.
+   */
+  function drifts(series) {
+    let up = 0, down = 0
+    for (const v of series) {
+      if (new Set(v).size < 3) continue
+      if (v.every((x, i) => !i || x >= v[i - 1])) up++
+      else if (v.every((x, i) => !i || x <= v[i - 1])) down++
+    }
+    return Math.max(up, down) >= series.length * 0.6
+  }
+
+  /**
    * Který signál odpovídá hladině? steps = [{ml, values: {klíč: [čísla]}}].
    * Vyhoví jen signál, který s objemem stále roste, nebo stále klesá, a při stejné hladině se nemění.
    * Čas a čítače vypadnou díky pořadí kroků: prázdná, plná, pak postupné odlévání.
@@ -85,6 +99,7 @@ const Core = (() => {
     const res = []
     for (const key of Object.keys(steps[0].values)) {
       if (!steps.every(s => s.values[key] && s.values[key].length)) continue
+      if (drifts(steps.map(s => s.values[key]))) continue
       const med = order.map(i => median(steps[i].values[key]))
       const range = Math.max(...med) - Math.min(...med)
       if (!(range > 0) || new Set(med).size < med.length - 1) continue
@@ -187,6 +202,6 @@ const Core = (() => {
     return [0, capacity, ...[1, 2, 3, 4, 5].map(i => capacity - i * s)].filter((v, i) => i < 2 || v > s / 2)
   }
 
-  return { bytes, median, proto, signals, rank, curve, toMl, plausible, error, settle, step, plan }
+  return { bytes, median, proto, signals, drifts, rank, curve, toMl, plausible, error, settle, step, plan }
 })()
 if (typeof module !== 'undefined') module.exports = Core

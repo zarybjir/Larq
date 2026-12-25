@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Hladina</title>
+<style>
+:root{--bg:#eef3f3;--card:#fff;--ink:#0f2a2f;--dim:#52696d;--line:#cfdbdc;--water:#0b6b78;--on:#fff;--soft:#d8ecee;--bad:#a1341f;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#0c1719;--card:#14252a;--ink:#e3eff0;--dim:#93abaf;--line:#29414a;--water:#5cc3cf;--on:#06262b;--soft:#1a3a41;--bad:#f0917c;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,sans-serif;padding:16px 16px 96px}
+h1{font-size:20px;margin:0}h2{font-size:17px;margin:0 0 8px}p{margin:0 0 12px}
+.dim{color:var(--dim);font-size:14px}.bad{color:var(--bad)}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:16px;min-height:44px}
+section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:12px}
+button{font:inherit;font-weight:600;min-height:48px;padding:0 18px;border-radius:12px;border:1px solid var(--line);background:none;color:var(--ink)}
+button.main{background:var(--water);border-color:var(--water);color:var(--on)}
+button:disabled{opacity:.45}.wide{width:100%;margin-top:8px}
+.row{display:flex;gap:8px;align-items:center;justify-content:space-between}
+nav{position:fixed;inset:auto 0 0;display:flex;background:var(--card);border-top:1px solid var(--line)}
+nav button{flex:1;border:0;border-radius:0;min-height:60px;color:var(--dim);padding:0 4px}
+nav button[aria-current=true]{color:var(--water);box-shadow:inset 0 3px var(--water)}
+.today{display:flex;gap:24px;align-items:center}
+.today svg{width:104px;flex:none}
+.big{font-size:44px;font-weight:700;line-height:1;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
+ul{list-style:none;margin:0;padding:0}li{display:flex;align-items:center;gap:12px;border-top:1px solid var(--line);min-height:48px}li:first-child{border-top:0}
+li .g{flex:1;min-width:0;overflow-wrap:anywhere}li button{min-height:44px;border:0;color:var(--dim);padding:0 8px}
+li.now{font-weight:700}
+label{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:52px}
+input[type=number]{font:inherit;width:104px;min-height:44px;padding:0 10px;text-align:right;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)}
+input[type=checkbox]{width:24px;height:24px;flex:none;accent-color:var(--water)}
+#toast{position:fixed;inset:auto 16px 76px;background:var(--ink);color:var(--bg);padding:12px 16px;border-radius:12px;display:none}
+code{font-size:12px;overflow-wrap:anywhere}
+:focus-visible{outline:3px solid var(--water);outline-offset:2px}
+#lvl{transition:y .6s}@media(prefers-reduced-motion:reduce){#lvl{transition:none}}
+</style>
+</head>
+<body>
+<header><h1>Hladina</h1><span class="dim" id="conn" role="status"></span></header>
+<main id="view"></main>
+<nav id="nav"></nav>
+<div id="toast" role="status"></div>
+<script src="core.js"></script>
+<script>
+'use strict'
+const $ = id => document.getElementById(id)
+const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`)
+const A = window.Android || null
+const DEF = { bottle: null, capacity: 680, goal: 2000, minDrink: 30, cal: null, level: null, levelAt: 0, log: [] }
+let S = { ...DEF }
+try { S = { ...DEF, ...JSON.parse(localStorage.hladina || '{}') } } catch (e) {}
+const save = () => { try { localStorage.hladina = JSON.stringify(S) } catch (e) { toast('Data se nepodařilo uložit.') } }
+
+let tab = 'dnes', state = 'off', scanning = false, found = {}, auto = false, services = [], trace = [], battery = null
+let draft = null          // rozpracovaná kalibrace {steps, i}
+let probe = null          // právě probíhající měření {values, until}
+let buf = [], bufTimer = 0
+
+const day = t => new Date(t).toDateString()
+const num = v => Math.round(v).toLocaleString('cs-CZ')
+const clock = t => new Date(t).toLocaleTimeString('cs-CZ', { hour: '2-digit', minute: '2-digit' })
+let toastTimer
+function toast(t) { $('toast').textContent = t; $('toast').style.display = 'block'; clearTimeout(toastTimer); toastTimer = setTimeout(() => $('toast').style.display = 'none', 4500) }
+
+// ---- události z telefonu ----
+window.event_ = e => {
+  if (e.t === 'say') return toast(e.text)
+  if (e.t === 'scan') { scanning = e.on; if (e.error) toast(e.error); if (!e.on && auto) { auto = false; if (state === 'off') toast('Láhev není v dosahu.') } return draw() }
+  if (e.t === 'found') {
+    if (auto && S.bottle && e.addr === S.bottle.addr) { auto = false; return A.connect(e.addr) }
+    const isNew = !found[e.addr]; found[e.addr] = e
+    if (isNew && !auto) draw()
+    return
+  }
+  if (e.t === 'state') {
+    state = e.s; if (e.error) toast(e.error)
+    if (state !== 'on') { if (probe) { clearTimeout(probe.timer); probe = null } buf = []; clearTimeout(bufTimer) }
+    return draw()
+  }
+  if (e.t === 'services') { services = e.list; return }
+  if (e.t === 'value') return value(e)
+}
+
+function value(e) {
+  trace.push([e.ts, e.uuid, e.hex, e.push ? 1 : 0]); if (trace.length > 1500) trace.splice(0, 500)
+  if (e.uuid.startsWith('00002a19')) { battery = parseInt(e.hex.slice(0, 2), 16); return head() }
+  if (/^00002a..-0000-1000-8000-00805f9b34fb$/.test(e.uuid)) return
+  const sig = Core.signals(e.uuid, e.hex)
+  if (probe) { for (const k in sig) (probe.values[k] ||= []).push(sig[k]); return }
+  if (!S.cal || draft || !(S.cal.key in sig)) return
+  const raw = sig[S.cal.key]
+  if (!Core.plausible(S.cal.curve, raw)) return
+  buf.push(Core.toMl(S.cal.curve, raw))
+  if (buf.length === 1) bufTimer = setTimeout(flush, 7000)
+}
+
+function flush() {
+  const ml = Core.settle(buf); buf = []
+  if (ml === null) return
+  const r = Core.step(S.level, ml, S)
+  S.levelAt = Date.now()
+  if (r.type === 'none') { save(); return }
+  S.level = r.level
+  if (r.type === 'drink') S.log.push({ ts: Date.now(), ml: r.ml })
+  S.log = S.log.filter(x => x.ts > Date.now() - 90 * 864e5)
+  save()
+  if (tab === 'dnes') draw()
+}
+
+// ---- kalibrace ----
+function startCal() { draft = { i: 0, steps: Core.plan(S.capacity).map(ml => ({ ml, values: null })) }; draw() }
+function measure() {
+  if (state !== 'on') return toast('Láhev není připojená.')
+  probe = { values: {}, timer: setTimeout(endProbe, 12000) }; draw()
+}
+function endProbe() {
+  const v = probe.values; probe = null
+  if (!Object.keys(v).length) { toast('Láhev neposlala žádná data. Opakujte měření, nebo uložte diagnostiku.'); return draw() }
+  draft.steps[draft.i].values = v; draft.i++
+  if (draft.i === draft.steps.length) finishCal()
+  draw()
+}
+function finishCal() {
+  const best = Core.rank(draft.steps)[0]
+  if (!best) { draft.failed = true; return }
+  const points = draft.steps.map(s => ({ ml: s.ml, raw: Core.median(s.values[best.key]) }))
+  S.cal = { key: best.key, points, curve: Core.curve(points), error: Core.error(points), at: Date.now() }
+  S.level = S.cal.points.at(-1).ml; S.levelAt = Date.now()
+  draft = null; save(); toast('Kalibrace uložena.')
+}
+
+// ---- akce ----
+const act = {
+  tab: t => { tab = t; draw(); scrollTo(0, 0) },
+  scan: () => { found = {}; auto = false; A ? A.scan() : toast('Mimo telefon není Bluetooth dostupné.') },
+  reconnect: () => { auto = true; A && A.scan() },
+  pick: a => { S.bottle = { addr: a, name: found[a].name }; save(); A.connect(a) },
+  disconnect: () => A.disconnect(),
+  forget: () => { if (state !== 'off') A.disconnect(); S.bottle = null; save(); draw() },
+  startCal, measure,
+  back: () => { draft.i--; draw() },
+  cancelCal: () => { if (probe) { clearTimeout(probe.timer); probe = null } draft = null; draw() },
+  del: i => { S.log.splice(+i, 1); save(); draw() },
+  add: () => { const v = +$('addMl').value; if (v > 0 && v <= 3000) { S.log.push({ ts: Date.now(), ml: Math.round(v) }); save(); draw() } else toast('Zadejte objem od 1 do 3000 ml.') },
+  update: () => A && A.update(),
+  report: () => A && A.save(JSON.stringify({ verze: A.version(), cas: new Date().toISOString(), nazev: S.bottle && S.bottle.name, kapacita: S.capacity,
+    sluzby: services, kalibrace: S.cal, rozpracovano: draft && draft.steps.map(s => ({ ml: s.ml, hodnoty: s.values })), zaznam: trace }), $('larq').checked),
+}
+document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b && !b.disabled) act[b.dataset.a](b.dataset.v) })
+document.addEventListener('change', e => {
+  const k = e.target.dataset.set; if (!k) return
+  const v = +e.target.value, lim = { capacity: [200, 3000], goal: [500, 6000], minDrink: [10, 200] }[k]
+  if (v >= lim[0] && v <= lim[1]) { S[k] = Math.round(v); save() } else toast(`Povolený rozsah je ${lim[0]} až ${lim[1]} ml.`)
+  draw()
+})
+document.addEventListener('input', e => { if (e.target.id === 'stepMl' && draft && +e.target.value >= 0 && e.target.value !== '') draft.steps[draft.i].ml = +e.target.value })
+
+// ---- vykreslení ----
+const btn = (a, text, cls = '', v = '', dis = false) => `<button class="${cls}" data-a="${a}" data-v="${esc(v)}"${dis ? ' disabled' : ''}>${text}</button>`
+const field = (k, text) => `<label>${text}<input type="number" inputmode="numeric" data-set="${k}" value="${S[k]}"></label>`
+
+function head() {
+  $('conn').textContent = state === 'on' ? 'Připojeno' + (battery === null ? '' : `, baterie ${battery} %`) : state === 'connecting' ? 'Připojování…' : scanning ? 'Hledání…' : 'Nepřipojeno'
+}
+function connection() {
+  if (state !== 'off') return ''
+  if (S.bottle) return `<section><h2>${esc(S.bottle.name || 'Láhev')}</h2><p class="dim">Aplikaci LARQ je vhodné předem ukončit, láhev obvykle udrží jen jedno spojení.</p>
+    ${btn('reconnect', auto && scanning ? 'Hledání…' : 'Připojit', 'main wide', '', scanning)}${btn('forget', 'Vybrat jinou láhev', 'wide')}</section>`
+  const list = Object.values(found).filter(d => d.name).sort((a, b) => /larq/i.test(b.name) - /larq/i.test(a.name) || b.rssi - a.rssi)
+  return `<section><h2>Výběr láhve</h2><p class="dim">Zavřete aplikaci LARQ a mějte láhev u telefonu.</p>
+    ${btn('scan', scanning ? 'Hledání…' : 'Hledat láhev', 'main wide', '', scanning)}
+    <ul>${list.map(d => `<li><span class="g">${esc(d.name)}</span>${btn('pick', 'Vybrat', '', d.addr)}</li>`).join('')}</ul></section>`
+}
+function bottle(ml) {
+  const f = ml === null ? 0 : Math.min(1, Math.max(0, ml / S.capacity)), y = 158 - 122 * f
+  return `<svg viewBox="0 0 104 166" role="img" aria-label="${ml === null ? 'Hladina není známá' : `V láhvi ${num(ml)} ml`}">
+    <defs><clipPath id="c"><rect x="16" y="32" width="72" height="128" rx="14"/></clipPath></defs>
+    <rect x="32" y="4" width="40" height="22" rx="6" fill="var(--line)"/>
+    <g clip-path="url(#c)"><rect x="16" y="32" width="72" height="128" fill="var(--soft)"/><rect id="lvl" x="16" y="${y}" width="72" height="130" fill="var(--water)"/></g>
+    <rect x="16" y="32" width="72" height="128" rx="14" fill="none" stroke="var(--ink)" stroke-width="3"/></svg>`
+}
+const views = {
+  dnes() {
+    const items = S.log.map((x, i) => ({ ...x, i })).filter(x => day(x.ts) === day(Date.now())).reverse()
+    const sum = items.reduce((a, x) => a + x.ml, 0)
+    return connection() + `<section class="today">${bottle(S.cal ? S.level : null)}<div><div class="big">${num(sum)}</div>
+      <p>ml z ${num(S.goal)} ml</p><p class="dim">${S.cal && S.level !== null ? `V láhvi ${num(S.level)} ml, měřeno ${day(S.levelAt) === day(Date.now()) ? '' : new Date(S.levelAt).toLocaleDateString('cs-CZ') + ' '}${clock(S.levelAt)}` : 'Hladina se zobrazí po kalibraci.'}</p></div></section>
+      ${S.cal ? '' : `<section><h2>Láhev není zkalibrovaná</h2><p class="dim">Bez kalibrace lze pití zapisovat jen ručně.</p>${btn('tab', 'Přejít na kalibraci', 'wide', 'kal')}</section>`}
+      <section><h2>Záznamy</h2><ul>${items.map(x => `<li><span class="dim">${clock(x.ts)}</span><span class="g">${num(x.ml)} ml</span>${btn('del', 'Smazat', '', x.i)}</li>`).join('') || '<li class="dim">Dnes zatím žádný záznam.</li>'}</ul>
+      <label>Ruční zápis (ml)<input type="number" inputmode="numeric" id="addMl" value="250"></label>${btn('add', 'Přidat', 'wide')}</section>`
+  },
+  kal() {
+    if (draft && draft.failed) return `<section><h2>Senzor se v datech nenašel</h2><p>Žádná z hodnot, které láhev posílá sama, se nemění podle hladiny. Pravděpodobně je nutné o data nejdřív požádat, a k tomu chybí popis protokolu.</p>
+      <p class="dim">Diagnostika z tohoto měření pomůže protokol doplnit.</p>${btn('tab', 'Přejít na diagnostiku', 'main wide', 'dia')}${btn('startCal', 'Kalibrovat znovu', 'wide')}${btn('cancelCal', 'Ukončit', 'wide')}</section>`
+    if (draft) {
+      const s = draft.steps[draft.i]
+      return connection() + `<section><p class="dim">Krok ${draft.i + 1} z ${draft.steps.length}</p>
+        <h2>${draft.i === 0 ? 'Láhev vyprázdněte' : draft.i === 1 ? `Naplňte na ${num(s.ml)} ml` : `Odlijte, aby zbylo ${num(s.ml)} ml`}</h2>
+        <p>Láhev zavřete, postavte na rovinu a počkejte na bílé bliknutí. Potom spusťte měření a 12 sekund s láhví nehýbejte.</p>
+        <label>Skutečný objem (ml)<input type="number" inputmode="numeric" id="stepMl" value="${s.ml}"${probe ? ' disabled' : ''}></label>
+        ${btn('measure', probe ? 'Měření…' : 'Změřit', 'main wide', '', !!probe || state !== 'on')}
+        <div class="row">${draft.i ? btn('back', 'O krok zpět', 'wide', '', !!probe) : ''}${btn('cancelCal', 'Zrušit', 'wide')}</div></section>
+        <section><ul>${draft.steps.map((x, i) => `<li class="${i === draft.i ? 'now' : 'dim'}"><span class="g">${num(x.ml)} ml</span>${i < draft.i ? 'změřeno' : ''}</li>`).join('')}</ul></section>`
+    }
+    const c = S.cal
+    return connection() + (c ? `<section><h2>Platná kalibrace</h2><p>${new Date(c.at).toLocaleDateString('cs-CZ')}, ${c.points.length} bodů. ${Number.isFinite(c.error) ? `Největší odchylka mezi body: ${num(c.error)} ml.` : ''}</p>
+      <ul>${[...c.points].sort((a, b) => a.ml - b.ml).map(p => `<li><span class="g">${num(p.ml)} ml</span><span class="dim">senzor ${esc(+p.raw.toFixed(2))}</span></li>`).join('')}</ul></section>` : '') +
+      `<section><h2>${c ? 'Nová kalibrace' : 'Kalibrace'}</h2><p>Trvá asi 10 minut. Je potřeba voda bez ledu a kuchyňská váha: 1 g odpovídá 1 ml. Prázdnou láhev i s víčkem na váze vynulujte.</p>
+      ${field('capacity', 'Objem láhve (ml)')}${btn('startCal', 'Začít', 'main wide', '', state !== 'on')}${state !== 'on' ? '<p class="dim" style="margin-top:8px">Nejdřív připojte láhev.</p>' : ''}</section>`
+  },
+  dia() {
+    const last = new Map(); for (const [ts, u, h] of trace) last.set(u, [ts, h])
+    return connection() + `<section><h2>Diagnostika</h2><p>Uloží záznam komunikace s láhví do souboru ZIP. Nikam se neodesílá.</p>
+      <label><span>Přidat části aplikace LARQ z tohoto telefonu, které popisují protokol</span><input type="checkbox" id="larq" checked></label>${btn('report', 'Uložit diagnostiku', 'main wide')}</section>
+      <section><h2>Nastavení</h2>${field('goal', 'Denní cíl (ml)')}${field('minDrink', 'Nejmenší napití (ml)')}<p class="dim">Menší doušky se sčítají, dokud této hodnoty nedosáhnou.</p>
+      ${state === 'on' ? btn('disconnect', 'Odpojit láhev', 'wide') : ''}${btn('update', 'Zkontrolovat aktualizaci', 'wide')}<p class="dim" style="margin:12px 0 0">Verze ${esc(A ? A.version() : 'náhled')}</p></section>
+      <section><h2>Poslední data z láhve</h2><ul>${[...last].map(([u, [ts, h]]) => `<li><span class="g"><code>${esc(u.slice(0, 8))}</code><br><code>${esc(h.slice(0, 80))}${h.length > 80 ? '…' : ''}</code></span><span class="dim">${clock(ts)}</span></li>`).join('') || '<li class="dim">Zatím žádná.</li>'}</ul></section>`
+  },
+}
+function draw() {
+  head()
+  $('view').innerHTML = views[tab]()
+  $('nav').innerHTML = [['dnes', 'Dnes'], ['kal', 'Kalibrace'], ['dia', 'Diagnostika']].map(([t, n]) => `<button data-a="tab" data-v="${t}" aria-current="${t === tab}">${n}</button>`).join('')
+}
+draw()
+if (S.bottle && A) act.reconnect()
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { draw(); if (S.bottle && A && state === 'off' && !scanning) act.reconnect() } })
+</script>
+</body>
+</html>

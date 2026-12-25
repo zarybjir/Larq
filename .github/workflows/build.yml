@@ -1,0 +1,43 @@
+name: Build APK
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: node --test
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: "17" }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: "8.11.1" }
+      # Bez secrets se sestaví zkušební (debug) APK. Každé má jiný podpis,
+      # takže novou verzi pak nelze nainstalovat přes starou.
+      - name: Keystore
+        env:
+          KS_B64: ${{ secrets.HLADINA_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/hladina.p12"
+            echo "KEYSTORE_FILE=$RUNNER_TEMP/hladina.p12" >> "$GITHUB_ENV"
+            echo "VARIANT=release" >> "$GITHUB_ENV"
+          else
+            echo "::warning::Chybí secrets, vznikne zkušební APK."
+            echo "VARIANT=debug" >> "$GITHUB_ENV"
+          fi
+      - name: Build
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.HLADINA_KEYSTORE_PASSWORD }}
+        run: gradle --no-daemon --console=plain "assemble${VARIANT^}"
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp "app/build/outputs/apk/$VARIANT/app-$VARIANT.apk" hladina.apk
+          NOTES="Hladina: měření vody v láhvi s vlastní kalibrací."
+          if [ "$VARIANT" = debug ]; then NOTES="$NOTES Zkušební podpis: před instalací další verze je nutné appku odinstalovat."; fi
+          gh release create "v$GITHUB_RUN_NUMBER" hladina.apk --target "$GITHUB_SHA" --latest --title "Verze $GITHUB_RUN_NUMBER" --notes "$NOTES"

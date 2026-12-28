@@ -60,6 +60,7 @@ input[type=checkbox]:checked{background:radial-gradient(circle at 36px 50%,var(-
 .level .head[aria-expanded=true]>svg{transform:rotate(180deg)}
 .level .head .led{width:28px;height:28px}.level .head .led.off{background:var(--line);box-shadow:none}
 .level .body{padding:0 2px 14px}
+.sizes{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.sizes button{padding:0}
 .testing{display:flex;align-items:center;gap:12px}
 .tag{font-size:12px;font-weight:600;padding:3px 9px;border-radius:99px;background:var(--soft);color:var(--water);margin-left:6px;white-space:nowrap}
 .save.dirty{position:sticky;bottom:88px;z-index:1;box-shadow:0 12px 40px -12px #0c1e2766}.save .wide{margin-top:0}
@@ -537,7 +538,7 @@ const act = {
   skipStep: () => { scan.skipped.push(scan.i); mark(`krok ${STEPS[scan.i][0]} vynechán`); nextStep() },
   cancelScan: () => { if (!scan.done) { stopStep(); mark('sken zrušen') } scan = null; draw() },
   update: () => A && A.update(),
-  pinWidget: () => A && A.pinWidget(),
+  pinWidget: v => A && A.pinWidget(v),
   backup: () => A && A.saveData(Core.backup(S, Date.now()), `hladina-zaloha-${new Date().toISOString().slice(0, 10)}.json`),
   openBackup: () => A && A.openData(),
   dropBackup: () => { restored = null; draw() },
@@ -630,7 +631,7 @@ function settings() {
       ${S.phone.sync ? `${byLevel ? '<p>Připomínky pití se řídí úrovněmi v záložce Láhev.</p>' : every('remind', 'Připomenout pití', [60, 90, 120, 180])}<label>Hlásit slabou baterii a filtr<input type="checkbox" data-phone="care"${S.phone.care ? ' checked' : ''}></label>
       <p class="dim">${byLevel ? '' : 'Připomínka přijde, když se tak dlouho nepilo a denní cíl není splněný. '}Od ${hhmm(q.from)} do ${hhmm(q.to)} oznámení nechodí. Telefon může načtení odložit, aby šetřil baterii.</p>` : '<p class="dim">Bez načítání na pozadí se měření stáhnou až po otevření aplikace a oznámení nechodí.</p>'}
       <p class="dim" style="margin:0">${S.synced ? `Naposledy načteno ${new Date(S.synced).toLocaleDateString('cs-CZ')} ${clock(S.synced)}.` : 'Z láhve se zatím nenačítalo.'}</p></section>
-    <section><h2>Widget na ploše</h2><p class="dim">Ukazuje láhev a dnešní pití. ${S.phone.sync ? 'Obnovuje se při každém načtení z láhve.' : 'Obnovuje se jen při otevření aplikace, dokud je načítání na pozadí vypnuté.'}</p>${btn('pinWidget', 'Přidat na plochu', 'wide')}</section>
+    <section><h2>Widget na ploše</h2><p class="dim">Ukazuje láhev a dnešní pití. ${S.phone.sync ? 'Obnovuje se při každém načtení z láhve.' : 'Obnovuje se jen při otevření aplikace, dokud je načítání na pozadí vypnuté.'}</p><p>Přidat na plochu:</p><div class="sizes">${['2×1', '2×2', '3×2', '4×1'].map(n => btn('pinWidget', n, '', n.replace('×', 'x'))).join('')}</div><p class="dim" style="margin:12px 0 0">Velikost jde potom upravit podržením prstu na widgetu.</p></section>
     <section><h2>Záloha</h2>${restored ? `<p>Záloha z ${new Date(restored.at).toLocaleDateString('cs-CZ')}, záznamů: ${num(restored.data.log.length)}, kalibrace: ${restored.data.cal ? 'ano' : 'ne'}. Nahradí všechna současná data.</p>
         <div class="row">${btn('restore', 'Obnovit', 'main wide')}${btn('dropBackup', 'Zrušit', 'wide')}</div>`
       : `<p class="dim">Obsahuje záznamy, kalibraci a nastavení. Když je v telefonu zapnuté zálohování Google, ukládají se tato data i tam.</p>${btn('backup', 'Uložit zálohu', 'wide')}${btn('openBackup', 'Obnovit ze zálohy', 'wide')}`}</section>

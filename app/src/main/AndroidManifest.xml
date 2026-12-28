@@ -21,9 +21,21 @@
             </intent-filter>
         </activity>
         <service android:name="cz.hladina.app.SyncJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
-        <receiver android:name="cz.hladina.app.Widget" android:exported="false" android:label="@string/app_name">
+        <receiver android:name="cz.hladina.app.Widget21" android:exported="false" android:label="@string/widget21_name">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget21" />
+        </receiver>
+        <receiver android:name="cz.hladina.app.Widget22" android:exported="false" android:label="@string/widget22_name">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget22" />
+        </receiver>
+        <receiver android:name="cz.hladina.app.Widget" android:exported="false" android:label="@string/widget_name">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget" />
+        </receiver>
+        <receiver android:name="cz.hladina.app.Widget41" android:exported="false" android:label="@string/widget41_name">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget41" />
         </receiver>
         <receiver android:name="cz.hladina.app.InstallResult" android:exported="false" />
     </application>

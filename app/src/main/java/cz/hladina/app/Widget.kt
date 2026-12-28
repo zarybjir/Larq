@@ -20,31 +20,37 @@ import java.util.Locale
 /**
  * Widget s láhví a dnešním pitím. Nic nepočítá: čísla mu při každém uložení předá stránka (Core.summary).
  * Pravidelná obnova je jen kvůli půlnoci, kdy se součet vynuluje i bez spuštění stránky.
+ * Velikost jde měnit, podtřídy se liší jen výchozí velikostí v nabídce widgetů.
  */
-class Widget : AppWidgetProvider() {
+open class Widget : AppWidgetProvider() {
     override fun onUpdate(ctx: Context, manager: AppWidgetManager, ids: IntArray) = manager.updateAppWidget(ids, views(ctx))
 
     companion object {
         private fun prefs(ctx: Context) = ctx.getSharedPreferences("widget", Context.MODE_PRIVATE)
-        private fun name(ctx: Context) = ComponentName(ctx, Widget::class.java)
+        private val sizes = mapOf("2x1" to Widget21::class.java, "2x2" to Widget22::class.java, "3x2" to Widget::class.java, "4x1" to Widget41::class.java)
         private fun number(n: Double) = String.format(Locale.forLanguageTag("cs-CZ"), "%,d", Math.round(n))
 
         fun show(ctx: Context, data: String) {
             if (prefs(ctx).getString("data", "") == data) return
             prefs(ctx).edit().putString("data", data).apply()
-            AppWidgetManager.getInstance(ctx).updateAppWidget(name(ctx), views(ctx))
+            for (type in sizes.values) AppWidgetManager.getInstance(ctx).updateAppWidget(ComponentName(ctx, type), views(ctx))
         }
 
         /** Nabídne umístění na plochu, false = plocha to neumí. */
-        fun pin(ctx: Context) = AppWidgetManager.getInstance(ctx).let { it.isRequestPinAppWidgetSupported && it.requestPinAppWidget(name(ctx), null, null) }
+        fun pin(ctx: Context, size: String) = AppWidgetManager.getInstance(ctx).let { it.isRequestPinAppWidgetSupported && it.requestPinAppWidget(ComponentName(ctx, sizes[size] ?: Widget::class.java), null, null) }
 
         fun views(ctx: Context): RemoteViews = RemoteViews(mapOf(
-            SizeF(100f, 40f) to one(ctx, 0), SizeF(100f, 56f) to one(ctx, 1), SizeF(150f, 116f) to one(ctx, 2)))
+            SizeF(100f, 40f) to one(ctx, 0), SizeF(100f, 56f) to one(ctx, 1), SizeF(120f, 150f) to one(ctx, 2), SizeF(165f, 116f) to one(ctx, 3)))
 
-        /** size: 0 jen číslo, 1 číslo a cíl, 2 vše. */
+        /** size: 0 jen číslo, 1 číslo a cíl, 2 vše v úzkém, 3 vše. */
         private fun one(ctx: Context, size: Int): RemoteViews {
-            val full = size == 2
             val v = RemoteViews(ctx.packageName, R.layout.widget)
+            val full = size >= 2
+            if (size == 2) {
+                v.setInt(R.id.level, "setMaxLines", 3)
+                v.setViewLayoutWidth(R.id.bottle, 40f, TypedValue.COMPLEX_UNIT_DIP)
+                v.setTextViewTextSize(R.id.goal, TypedValue.COMPLEX_UNIT_DIP, 12f)
+            }
             v.setOnClickPendingIntent(android.R.id.background, PendingIntent.getActivity(ctx, 0, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
             if (!full) {
                 val p = (8 * ctx.resources.displayMetrics.density).toInt()
@@ -70,7 +76,7 @@ class Widget : AppWidgetProvider() {
             var text = ""
             if (!level.isNaN()) {
                 val at = Instant.ofEpochMilli(d!!.optLong("at")).atZone(ZoneId.systemDefault())
-                text = "V láhvi ${number(level)}\u00a0ml, " + at.format(DateTimeFormatter.ofPattern(if (at.toLocalDate() == today) "H:mm" else "d. M."))
+                text = "V láhvi ${number(level)}\u00a0ml" + (if (size == 2) "\n" else ", ") + at.format(DateTimeFormatter.ofPattern(if (at.toLocalDate() == today) "H:mm" else "d. M."))
             }
             v.setTextViewText(R.id.level, text)
             v.setViewVisibility(R.id.level, if (full && text != "") View.VISIBLE else View.GONE)
@@ -79,3 +85,7 @@ class Widget : AppWidgetProvider() {
         }
     }
 }
+
+class Widget21 : Widget()
+class Widget22 : Widget()
+class Widget41 : Widget()

@@ -1,3 +1,7 @@
 <resources>
     <string name="widget">Láhev a dnešní pití</string>
+    <string name="widget21_name">Hladina 2×1</string>
+    <string name="widget22_name">Hladina 2×2</string>
+    <string name="widget_name">Hladina 3×2</string>
+    <string name="widget41_name">Hladina 4×1</string>
 </resources>

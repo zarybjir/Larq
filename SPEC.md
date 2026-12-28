@@ -20,7 +20,7 @@ Vstup: vzdálenost hladiny v mm z historie láhve přes Bluetooth, protokol v PR
 - Přehled posledních 7 dní.
 - Načítání na pozadí po 15, 30 nebo 60 minutách, ve výchozím stavu vypnuté.
 - Zkouška blikání: na chvíli nastaví připomínku po minutě ve zvolené barvě, sleduje hlášení láhve a vrátí původní nastavení.
-- Widget na ploše: láhev s hladinou, dnešní pití, cíl.
+- Widget na ploše: láhev s hladinou, dnešní pití, cíl. V nabídce ve velikostech 2×1, 2×2, 3×2 a 4×1.
 - Oznámení v telefonu: připomínka pití, slabá baterie, filtr. Platí noční klid. Při blikání podle plánu má každá úroveň vlastní četnost oznámení a volbu zvuku.
 - Druhy nápojů u ručního zápisu.
 - Záloha a obnova dat.

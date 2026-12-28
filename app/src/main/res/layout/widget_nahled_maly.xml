@@ -1,0 +1,13 @@
+<!-- Náhled v nabídce widgetů, jen ukázkové hodnoty. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@android:id/background"
+    android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="horizontal" android:gravity="center_vertical"
+    android:background="@drawable/widget_karta" android:clipToOutline="true" android:paddingHorizontal="16dp" android:paddingVertical="8dp">
+    <ImageView android:id="@+id/bottle" android:layout_width="24dp" android:layout_height="match_parent"
+        android:scaleType="fitCenter" android:src="@drawable/widget_lahev_nahled" />
+    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="12dp" android:orientation="vertical">
+        <TextView android:id="@+id/drunk" android:text="1 250" android:layout_width="match_parent" android:layout_height="24dp" android:gravity="center_vertical" android:maxLines="1"
+            android:textColor="@color/ink" android:autoSizeTextType="uniform" android:autoSizeMinTextSize="14sp" android:autoSizeMaxTextSize="32sp" android:textStyle="bold" android:includeFontPadding="false" />
+        <TextView android:id="@+id/goal" android:text="z 2 000 ml" android:layout_width="match_parent" android:layout_height="wrap_content" android:maxLines="2"
+            android:ellipsize="end" android:textColor="@color/ink" android:textSize="12dp" />
+    </LinearLayout>
+</LinearLayout>

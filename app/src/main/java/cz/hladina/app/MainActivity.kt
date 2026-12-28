@@ -175,6 +175,7 @@ class MainActivity : Activity() {
         @JavascriptInterface fun openData() = runOnUiThread {
             startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), OPEN_DATA)
         }
+        @JavascriptInterface fun pinWidget() = runOnUiThread { if (!Widget.pin(this@MainActivity)) say("Widget se přidává podržením prstu na ploše.") }
         /** Vyžádá povolení oznámení, výsledek přijde jako událost notices. */
         @JavascriptInterface fun allowNotices() = runOnUiThread {
             if (Build.VERSION.SDK_INT >= 33 && !Notices.enabled(this@MainActivity)) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), ASK_NOTICES)

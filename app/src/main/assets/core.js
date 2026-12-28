@@ -409,6 +409,13 @@ const Core = (() => {
     return [0, capacity, ...[1, 2, 3, 4, 5].map(i => capacity - i * s)].filter((v, i) => i < 2 || v > s / 2)
   }
 
-  return { LOG_LIMIT, bytes, median, fields, proto, request, command, response, toBottle, toLocal, wanted, current, same, planned, level, effective, KINDS, counted, total, inside, notices, backup, restore, FILTERS, filterUse, signals, drifts, rank, curve, toMl, plausible, error, settle, step, plan }
+  /** Údaje pro widget na ploše. Den je místní, aby widget sám poznal půlnoc. */
+  function summary(S, now) {
+    const d = new Date(now), two = n => String(n).padStart(2, '0'), known = S.cal && S.level !== null
+    return { day: `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`, ml: Math.round(total(S.log, now)), goal: S.goal, capacity: S.capacity,
+      ...(known ? { level: Math.round(S.level), at: S.levelAt } : {}) }
+  }
+
+  return { LOG_LIMIT, bytes, median, fields, proto, request, command, response, toBottle, toLocal, wanted, current, same, planned, level, effective, KINDS, counted, total, inside, notices, backup, restore, FILTERS, filterUse, summary, signals, drifts, rank, curve, toMl, plausible, error, settle, step, plan }
 })()
 if (typeof module !== 'undefined') module.exports = Core

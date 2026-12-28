@@ -1,4 +1,12 @@
 <resources>
     <color name="screen">#081117</color>
     <bool name="light">false</bool>
+    <!-- Widget, stejné odstíny jako v index.html -->
+    <color name="card">#101d25</color>
+    <color name="ink">#eaf3f7</color>
+    <color name="dim">#93a8b3</color>
+    <color name="soft">#17323f</color>
+    <color name="water">#5ac8ea</color>
+    <color name="deep">#2492b8</color>
+    <color name="cap">#7393a8b3</color>
 </resources>

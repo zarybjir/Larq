@@ -1,0 +1,5 @@
+<!-- Hladina se nastavuje úrovní obrázku 0 až 10000, viz Widget.kt. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item android:drawable="@drawable/widget_lahev_pozadi" />
+    <item><clip android:drawable="@drawable/widget_voda" android:gravity="bottom" android:clipOrientation="vertical" /></item>
+</layer-list>

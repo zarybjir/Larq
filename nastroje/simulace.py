@@ -35,7 +35,7 @@ function ask(hex){const f=Core.fields(Core.bytes(hex)),id=f[0].value,any=Core.fi
 W.set={HydroReminderSettings:sub(1,[8,2,21,...u4(5*3600),29,...u4(22*3600),37,...u4(7200)]),DoNotDisturbSettings:sub(1,[21,...u4(22*3600),29,...u4(5*3600),37,...u4(15)])};
 window.larq=()=>{W.set.HydroReminderSettings=sub(1,[8,2,21,...u4(18000),29,...u4(79200),37,...u4(1800)])};
 window.Core_hex=n=>{const a=sub(3,[...sub(1,tx('type.googleapis.com/ResponseGetCap'+n)),...sub(2,W.set[n])]);return [13,1,0,0,0,16,1,...a].map(x=>x.toString(16).padStart(2,'0')).join('')};
-window.Android={version:()=>'1',ask,mark(text){log({t:'mark',text})},
+window.Android={version:()=>'1',widget(t){W.widget=JSON.parse(t)},pinWidget(){W.pinned=true},ask,mark(text){log({t:'mark',text})},
  scan(){E({t:'scan',on:true});E({t:'found',addr:'AA',name:'LARQ_test',rssi:-50});E({t:'found',addr:'BB',name:'TV',rssi:-40})},
  stopScan(){},connect(){E({t:'scan',on:false});E({t:'state',s:'connecting'});setTimeout(()=>{W.on=true;event_({t:'state',s:'on'});event_({t:'value',uuid:'00002a19-0000-1000-8000-00805f9b34fb',hex:'57',ts:Date.now()});event_({t:'value',uuid:'00002a28-0000-1000-8000-00805f9b34fb',hex:'312e303430',ts:Date.now()})},300)},
  disconnect(){W.on=false;E({t:'state',s:'off'})},update(){},save(t){W.saved=t},
@@ -143,6 +143,7 @@ with sync_playwright() as p:
         for kind,ml in(('caj',200),('alkohol',500)): pg.select_option('#addKind',kind); pg.fill('#addMl',str(ml)); pg.click('text=Přidat')
         assert pg.evaluate('Core.total(S.log,Date.now())')==sum0+200 and pg.is_visible('text=200 ml, čaj'); shot('napoje')
         pg.click('nav >> text=Nastavení'); pg.select_option('[data-phone=sync]','0'); shot('nastaveni-vychozi'); assert not pg.is_visible('text=Připomenout pití')
+        pg.click('text=Přidat na plochu'); assert pg.evaluate('W.pinned&&JSON.stringify(W.widget)===JSON.stringify(Core.summary(S,Date.now()))&&W.widget.level>0')
         pg.select_option('[data-phone=sync]','30'); assert pg.evaluate('W.minutes')==30
         pg.evaluate('W.deny=true'); pg.select_option('[data-phone=remind]','60'); tick(500); assert pg.evaluate('S.phone.remind')==0 and pg.is_visible('text=nejsou povolená')
         pg.evaluate('W.deny=false'); pg.select_option('[data-phone=remind]','60'); tick(500); pg.check('[data-phone=care]'); tick(500)

@@ -91,10 +91,14 @@ function load() {
   if (S.cal && S.cal.key !== 'mm') S.cal = null // kalibrace z verzí, které protokol neznaly
 }
 load()
+/** Čísla pro widget na ploše. */
+function widget() { if (A && A.widget) A.widget(JSON.stringify(Core.summary(S, Date.now()))) }
+widget()
 function save() {
   let ok = false
   try { const d = JSON.stringify(S); if (A) ok = A.store(d); else { localStorage.hladina = d; ok = true } } catch (e) {}
   if (!ok) toast('Data se nepodařilo uložit.')
+  widget()
 }
 
 let tab = 'dnes', state = 'off', scanning = false, found = {}, auto = false, services = [], last = new Map(), battery = null
@@ -469,6 +473,7 @@ const act = {
   skipStep: () => { scan.skipped.push(scan.i); mark(`krok ${STEPS[scan.i][0]} vynechán`); nextStep() },
   cancelScan: () => { if (!scan.done) { stopStep(); mark('sken zrušen') } scan = null; draw() },
   update: () => A && A.update(),
+  pinWidget: () => A && A.pinWidget(),
   backup: () => A && A.saveData(Core.backup(S, Date.now()), `hladina-zaloha-${new Date().toISOString().slice(0, 10)}.json`),
   openBackup: () => A && A.openData(),
   dropBackup: () => { restored = null; draw() },
@@ -556,6 +561,7 @@ function settings() {
       ${S.phone.sync ? `${byLevel ? '<p>Připomínky pití se řídí úrovněmi v záložce Láhev.</p>' : every('remind', 'Připomenout pití', [60, 90, 120, 180])}<label>Hlásit slabou baterii a filtr<input type="checkbox" data-phone="care"${S.phone.care ? ' checked' : ''}></label>
       <p class="dim">${byLevel ? '' : 'Připomínka přijde, když se tak dlouho nepilo a denní cíl není splněný. '}Od ${hhmm(q.from)} do ${hhmm(q.to)} oznámení nechodí. Telefon může načtení odložit, aby šetřil baterii.</p>` : '<p class="dim">Bez načítání na pozadí se měření stáhnou až po otevření aplikace a oznámení nechodí.</p>'}
       <p class="dim" style="margin:0">${S.synced ? `Naposledy načteno ${new Date(S.synced).toLocaleDateString('cs-CZ')} ${clock(S.synced)}.` : 'Z láhve se zatím nenačítalo.'}</p></section>
+    <section><h2>Widget na ploše</h2><p class="dim">Ukazuje láhev a dnešní pití. ${S.phone.sync ? 'Obnovuje se při každém načtení z láhve.' : 'Obnovuje se jen při otevření aplikace, dokud je načítání na pozadí vypnuté.'}</p>${btn('pinWidget', 'Přidat na plochu', 'wide')}</section>
     <section><h2>Záloha</h2>${restored ? `<p>Záloha z ${new Date(restored.at).toLocaleDateString('cs-CZ')}, záznamů: ${num(restored.data.log.length)}, kalibrace: ${restored.data.cal ? 'ano' : 'ne'}. Nahradí všechna současná data.</p>
         <div class="row">${btn('restore', 'Obnovit', 'main wide')}${btn('dropBackup', 'Zrušit', 'wide')}</div>`
       : `<p class="dim">Obsahuje záznamy, kalibraci a nastavení. Když je v telefonu zapnuté zálohování Google, ukládají se tato data i tam.</p>${btn('backup', 'Uložit zálohu', 'wide')}${btn('openBackup', 'Obnovit ze zálohy', 'wide')}`}</section>

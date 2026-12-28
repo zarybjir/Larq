@@ -31,6 +31,7 @@ Aplikace pro Android, která měří pití z láhve LARQ PureVis 2 vlastní kali
 - Měření se spouštěčem 0 vyvolala aplikace dotazem, do pití se nepočítají.
 - `Core.signals` a `Core.rank` používá už jen `nastroje/rozbor.js`.
 - Úrovně podle plánu: `S.cfg` drží přání s úrovněmi, do láhve jde vždy jen `Core.effective` pro aktuální skluz.
+- Widget (`Widget.kt`) nic nepočítá, čísla mu při uložení předá `Core.summary`. Sám řeší jen půlnoc.
 - Nové pole v `S` patří i do `Core.restore`, jinak se při obnově ze zálohy ztratí.
 - Změna podpisu APK znamená odinstalaci, předtím je potřeba uložit zálohu.
 

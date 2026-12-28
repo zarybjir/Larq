@@ -227,3 +227,9 @@ test('oznámení podle úrovní: každá má svou četnost a zvuk', () => {
   assert.deepEqual(run(at(14), { goal: 100 }), [])
   assert.equal(run(at(15), { cfg: { ...S.cfg, plan: false } }).length, 1, 'bez plánu platí obecná připomínka')
 })
+
+test('údaje pro widget: místní den, bez alkoholu, hladina jen s kalibrací', () => {
+  const now = +new Date(2026, 0, 5, 0, 30), S = { log: [{ ts: now - 3600000, ml: 400 }, { ts: now, ml: 200 }, { ts: now, ml: 300, kind: 'alkohol' }], goal: 2000, capacity: 680, cal: {}, level: 310.4, levelAt: 7 }
+  assert.deepEqual(C.summary(S, now), { day: '2026-01-05', ml: 200, goal: 2000, capacity: 680, level: 310, at: 7 })
+  assert.deepEqual(C.summary({ ...S, cal: null }, now), { day: '2026-01-05', ml: 200, goal: 2000, capacity: 680 })
+})

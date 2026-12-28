@@ -19,6 +19,7 @@ Vstup: vzdálenost hladiny v mm z historie láhve přes Bluetooth, protokol v PR
 - Péče o láhev: seřízení hodin, spuštění a zastavení čištění, sledování filtru, verze firmwaru.
 - Přehled posledních 7 dní.
 - Načítání na pozadí po 15, 30 nebo 60 minutách, ve výchozím stavu vypnuté.
+- Widget na ploše: láhev s hladinou, dnešní pití, cíl.
 - Oznámení v telefonu: připomínka pití, slabá baterie, filtr. Platí noční klid. Při blikání podle plánu má každá úroveň vlastní četnost oznámení a volbu zvuku.
 - Druhy nápojů u ručního zápisu.
 - Záloha a obnova dat.
@@ -40,6 +41,7 @@ Vstup: vzdálenost hladiny v mm z historie láhve přes Bluetooth, protokol v PR
 - [x] Aplikace se připojí ke skutečné láhvi.
 - [x] Zápis nastavení se shoduje s oficiální knihovnou protobuf, simulovaná láhev ho přijme a vrátí.
 - [x] Úrovně se při simulovaném skluzu samy přepnou a zase vrátí.
+- [ ] Widget jde přidat na plochu telefonu a mění se po načtení z láhve.
 - [ ] Skutečná láhev přijme četnost, barvu a noční klid a chová se podle nich.
 - [ ] Skutečná láhev odpoví na dotazy aplikace.
 - [ ] Skutečná láhev přijme seřízení hodin a spustí i zastaví čištění.
@@ -77,6 +79,7 @@ Vstup: vzdálenost hladiny v mm z historie láhve přes Bluetooth, protokol v PR
 - 28. 12. 2026: nealkoholické nápoje se do cíle počítají celé, alkohol vůbec. Koeficienty aplikace LARQ známé nejsou.
 - 28. 12. 2026: do zálohy telefonu jde jen `data.json`, ne záznam komunikace.
 - 28. 12. 2026: plán rozděluje denní cíl rovnoměrně na dobu mimo noční klid. Úrovně láhev nezná, přepisuje je telefon při načtení, a jen když se úroveň změní.
+- 28. 12. 2026: widget ukazuje poslední načtené hodnoty s časem měření, sám se k láhvi nepřipojuje.
 - 28. 12. 2026: animace a kroužení nejsou, láhev pro ně nemá zprávu.
 - 28. 12. 2026: firmware se dál neaktualizuje. Soubor vydává jen server výrobce pro přihlášený účet, volat ho jménem aplikace LARQ se nebude.
 - 28. 12. 2026: do láhve se zapisuje, až když uživatel nastavení uloží. Do té doby se jen čte.

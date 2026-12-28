@@ -56,6 +56,7 @@ open class Bridge(private val ctx: Context, private val ble: Ble, private val re
     @JavascriptInterface fun version(): String = BuildConfig.VERSION_NAME
     @JavascriptInterface fun load(): String = Store.read(ctx)
     @JavascriptInterface fun store(text: String): Boolean = Store.write(ctx, text)
+    @JavascriptInterface fun widget(data: String) = ui { Widget.show(ctx, data) }
     /** Načítání na pozadí po tolika minutách, 0 = vypnuto. */
     @JavascriptInterface fun schedule(minutes: Int) = ui { SyncJob.schedule(ctx, minutes) }
 }

@@ -19,6 +19,7 @@ Vstup: vzdálenost hladiny v mm z historie láhve přes Bluetooth, protokol v PR
 - Péče o láhev: seřízení hodin, spuštění a zastavení čištění, sledování filtru, verze firmwaru.
 - Přehled posledních 7 dní.
 - Načítání na pozadí po 15, 30 nebo 60 minutách, ve výchozím stavu vypnuté.
+- Zkouška blikání: na chvíli nastaví připomínku po minutě ve zvolené barvě, sleduje hlášení láhve a vrátí původní nastavení.
 - Widget na ploše: láhev s hladinou, dnešní pití, cíl.
 - Oznámení v telefonu: připomínka pití, slabá baterie, filtr. Platí noční klid. Při blikání podle plánu má každá úroveň vlastní četnost oznámení a volbu zvuku.
 - Druhy nápojů u ručního zápisu.
@@ -59,6 +60,9 @@ Vstup: vzdálenost hladiny v mm z historie láhve přes Bluetooth, protokol v PR
 - Láhev nastavení nepotvrdí: hlášení, uložené nastavení se nezmění.
 - Nastavení přepíše aplikace LARQ nebo se změní čas na letní: při dalším připojení se obnoví.
 - Láhev se vybije a ztratí čas: hodiny se seřídí, stará historie se nezapočítá znovu. Měření mezi vybitím a připojením se ztratí.
+- Spojení se při zkoušce blikání přeruší: původní nastavení zůstane uložené a vrátí se při příštím připojení.
+- Láhev spí nebo není v dosahu: po hledání aplikace čeká a připojí se, jakmile se láhev ozve.
+- Vybrané zařízení není láhev: Hladina se odpojí před prvním čtením a zařízení zapomene.
 - Telefon není v dosahu: láhev bliká podle poslední zapsané úrovně.
 - Láhev není při načtení na pozadí v dosahu: připomínka to uvede.
 - Oznámení nejsou povolená: volba zůstane vypnutá.

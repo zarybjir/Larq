@@ -60,6 +60,7 @@ input[type=checkbox]:checked{background:radial-gradient(circle at 36px 50%,var(-
 .level .head[aria-expanded=true]>svg{transform:rotate(180deg)}
 .level .head .led{width:28px;height:28px}.level .head .led.off{background:var(--line);box-shadow:none}
 .level .body{padding:0 2px 14px}
+.testing{display:flex;align-items:center;gap:12px}
 .tag{font-size:12px;font-weight:600;padding:3px 9px;border-radius:99px;background:var(--soft);color:var(--water);margin-left:6px;white-space:nowrap}
 .save.dirty{position:sticky;bottom:88px;z-index:1;box-shadow:0 12px 40px -12px #0c1e2766}.save .wide{margin-top:0}
 #toast{position:fixed;inset:auto 16px 92px;background:var(--ink);color:var(--bg);padding:14px 18px;border-radius:18px;box-shadow:0 12px 32px -12px #0c1e2780;display:none;z-index:3}
@@ -80,7 +81,8 @@ const $ = id => document.getElementById(id)
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`)
 const A = window.Android || null
 const DEF = { bottle: null, capacity: 680, goal: 2000, minDrink: 30, cal: null, level: null, levelAt: 0, log: [], cursor: null, cfg: null, filter: null, fw: null,
-  phone: { sync: 0, remind: 0, care: false }, sent: {}, synced: 0 }
+  phone: { sync: 0, remind: 0, care: false }, sent: {}, synced: 0,
+  before: null } // nastavení láhve před zkouškou blikání, dokud se nevrátí
 let S = { ...DEF }
 const BG = !!(A && A.background && A.background()) // stránka běží na pozadí bez obrazovky
 /** Data jsou v souboru telefonu, starší verze je měly v localStorage. */
@@ -101,7 +103,7 @@ function save() {
   widget()
 }
 
-let tab = 'dnes', state = 'off', scanning = false, found = {}, auto = false, services = [], last = new Map(), battery = null
+let tab = 'dnes', state = 'off', scanning = false, found = {}, auto = false, waiting = false, services = [], last = new Map(), battery = null
 let draft = null          // rozpracovaná kalibrace {steps, i}
 let probe = null          // právě probíhající měření (objekt), jinak null
 let scan = null           // řízený sken {i, until, count, keys, skipped, done}
@@ -129,7 +131,7 @@ window.event_ = e => {
   if (e.t === 'notices') return noticesAllowed(e.on)
   if (e.t === 'restore') { restored = Core.restore(e.text); if (!restored) toast('Soubor není záloha aplikace Hladina.'); return draw() }
   if (e.t === 'say') return toast(e.text)
-  if (e.t === 'scan') { scanning = e.on; if (e.error) toast(e.error); if (!e.on && auto) { auto = false; if (state === 'off') toast('Láhev není v dosahu.') } return draw() }
+  if (e.t === 'scan') { scanning = e.on; if (e.error) toast(e.error); if (!e.on && auto) { auto = false; if (state === 'off' && !e.error) { waiting = true; A.waitFor(S.bottle.addr) } } return draw() }
   if (e.t === 'found') {
     if (auto && S.bottle && e.addr === S.bottle.addr) { auto = false; return A.connect(e.addr) }
     const isNew = !found[e.addr]; found[e.addr] = e
@@ -138,6 +140,8 @@ window.event_ = e => {
   }
   if (e.t === 'state') {
     state = e.s; if (e.error) toast(e.error)
+    if (state !== 'connecting') waiting = false
+    if (e.other) { S.bottle = null; save() }
     if (state !== 'on') {
       session++
       if (probe) { probe = null; mark('kalibrace přerušeno') }
@@ -221,6 +225,8 @@ async function prepare(mine) {
   const s = await ask('UiState')
   if (mine !== session) return
   if (s && s.what === 'UiState') { ui = s.ui; if (s.saving) await ask('PowerSavingMode', 0, { mode: 1 }) }
+  if (S.before && !testing()) await giveBack()
+  if (mine !== session) return
   if (S.cfg && !applying) { if (await apply(S.cfg) === 'saved') toast('Nastavení láhve obnoveno.') }
   else if (!applying) device = await readDevice()
   if (mine !== session) return
@@ -291,7 +297,7 @@ function measured(x) {
 let ui = null             // stav láhve z posledního dotazu
 let watching = 0
 const cleaning = () => ui >= 2 && ui <= 4
-const UI = { 1: 'Láhev hlásí závadu.', 7: 'Baterie je slabá, čištění nemusí začít.', 8: 'Láhev se nabíjí.', 10: 'Čištění zastavila pojistka. Víčko musí být našroubované na láhvi.', 16: 'Láhev je zamčená.' }
+const UI = { 1: 'Láhev hlásí závadu.', 7: 'Baterie je slabá, čištění nemusí začít.', 8: 'Láhev se nabíjí.', 10: 'Čištění zastavila pojistka. Víčko musí být našroubované na láhvi.', 11: 'Láhev hlásí, že probíhá její vlastní kalibrace.', 16: 'Láhev je zamčená.' }
 async function clean(mode) {
   const mine = session, r = await ask('UvActivate', 0, { mode })
   if (mine !== session) return
@@ -334,7 +340,7 @@ let followed = null       // úroveň, která se naposledy zapisovala
 /** Změní barvu a četnost, když se během spojení změní skluz za plánem. */
 async function follow() {
   const c = S.cfg
-  if (!c || !c.plan || !c.remind || applying || form) return
+  if (!c || !c.plan || !c.remind || applying || form || testing()) return
   const now = Core.level(c.levels, behind(c))
   if (now === followed) return
   await apply(c)
@@ -396,6 +402,63 @@ async function saveCfg() {
   draw()
 }
 
+// ---- zkouška blikání ----
+let test = null           // {name, hex, from, hits, lit, stop, text}, text = výsledek
+const testing = () => !!(test && !test.text)
+const TEST = 180000
+/** Vrátí nastavení, které v láhvi bylo před zkouškou. */
+async function giveBack() {
+  const b = S.before, now = await readDevice(), ok = d => Core.same(b.rem, d.rem) && Core.same(b.dnd, d.dnd)
+  if (!now) return false
+  if (!Core.same(b.rem, now.rem)) await ask('HydroReminderSettings', 0, b.rem)
+  if (!Core.same(b.dnd, now.dnd)) await ask('DoNotDisturbSettings', 0, b.dnd)
+  const after = await readDevice()
+  if (!after || !ok(after)) return false
+  device = after; S.before = null; save()
+  return true
+}
+/** Láhev nemá povel k bliknutí. Zkouška proto na chvíli nastaví připomínku po minutě a sleduje, jestli ji láhev hlásí. i = úroveň, '' = společná barva. */
+function blink(i) {
+  if (applying || testing()) return
+  const c = shown(), l = i === '' ? null : c.levels[i], x = COLORS.find(x => isColor(l ? l.color : c.color, x))
+  const t = test = { name: (x ? x.name.toLowerCase() : 'současná') + (l ? `, jas ${l.bright * 100} %` : ''), hex: x ? x.hex : '#fff', from: 0, hits: [], lit: false, stop: false, text: '' }
+  const run = () => tryBlink(t, l ? l.color.map(v => v * l.bright) : c.color)
+  applied = applied.then(run, run).catch(() => { t.text = 'Zkouška se nezdařila.' }).then(() => {
+    draw()
+    if (document.hidden && S.phone.sync && state !== 'off') A.disconnect()
+  })
+  draw()
+}
+async function tryBlink(t, color) {
+  const mine = session, now = await readDevice()
+  if (!now) return t.text = 'Láhev neodpovídá.'
+  S.before = S.before || now; save()
+  const want = Core.wanted({ remind: true, mode: 1, every: 1, color, night: 'off', from: 0, to: 0 }, now, zone(), shift())
+  await ask('HydroReminderSettings', 0, want.rem)
+  if (!Core.same(want.dnd, now.dnd)) await ask('DoNotDisturbSettings', 0, want.dnd)
+  const after = await readDevice(), taken = after && Core.same(want.rem, after.rem) && Core.same(want.dnd, after.dnd)
+  if (A) A.mark(`zkouška blikání: ${t.name}, ${taken ? 'přijato' : 'nepřijato'}`)
+  t.from = Date.now()
+  while (taken && mine === session && !t.stop && t.hits.length < 2 && Date.now() - t.from < TEST) {
+    const s = await ask('UiState')
+    if (s && s.what === 'UiState') { ui = s.ui; if (ui === 6 && !t.lit) t.hits.push(Date.now()); t.lit = ui === 6 }
+    if ($('blink')) $('blink').textContent = progress(t)
+    await sleep(400)
+  }
+  if (A) A.mark(`zkouška blikání: konec, hlášeno ${t.hits.length}`)
+  const back = mine === session && await giveBack()
+  t.text = (mine !== session ? 'Spojení se přerušilo.' : !taken ? 'Láhev zkušební nastavení nepřijala.'
+    : t.hits.length ? `Láhev nahlásila bliknutí v ${t.hits.map(h => new Date(h).toLocaleTimeString('cs-CZ')).join(' a ')}. Barva měla být ${t.name}.`
+    : t.stop ? 'Zkouška je ukončená, láhev zatím žádné bliknutí nenahlásila.'
+    : 'Láhev za 3 minuty žádné bliknutí nenahlásila. Pokud přesto blikala, nastavení přijala, jen ho nehlásí.') +
+    (mine === session && !t.hits.length && [1, 8, 11, 16].includes(ui) ? ` ${UI[ui]}` : '') +
+    (back ? ' Původní nastavení je vrácené.' : ' Původní nastavení se vrátí při příštím připojení.')
+}
+const progress = t => !t.from ? 'Nastavuje se…' : `Uplynulo ${Math.floor((Date.now() - t.from) / 1000)} s. ${t.lit ? 'Láhev právě hlásí bliknutí.' : t.hits.length ? 'Bliknutí nahlášeno, čeká se na další.' : 'První bliknutí má přijít asi za minutu.'}`
+const testBtn = i => btn('blink', 'Vyzkoušet blikání', 'wide', i, state !== 'on' || applying || testing())
+const testCard = () => `<section class="save dirty"><h2>Zkouška blikání</h2>${test.text ? `<p>${test.text}</p>${btn('closeTest', 'Zavřít', 'wide')}`
+  : `<p class="testing"><span class="led" style="--c:${test.hex}"></span>Barva: ${test.name}</p><p class="dim">Mějte láhev na očích. <span id="blink">${progress(test)}</span></p>${btn('stopTest', test.stop ? 'Ukončování…' : 'Ukončit', 'wide', '', test.stop)}`}</section>`
+
 // ---- kalibrace ----
 function startCal() { draft = { i: 0, steps: Core.plan(S.capacity).map(ml => ({ ml, raw: null, auto: null })) }; draw() }
 /** Pět měření na dotaz. Když láhev nereaguje, použije se měření, které provedla sama po zavření. */
@@ -451,12 +514,13 @@ const left = () => `Měření, zbývá ${Math.max(0, Math.ceil((scan.until - Dat
 // ---- akce ----
 const act = {
   tab: t => { tab = t; if (t === 'lahev' && !applying) form = null; draw(); scrollTo(0, 0) },
-  scan: () => { found = {}; auto = false; A ? A.scan() : toast('Mimo telefon není Bluetooth dostupné.') },
+  scan: () => { found = {}; searched = true; auto = false; A ? A.scan() : toast('Mimo telefon není Bluetooth dostupné.') },
   reconnect: () => { auto = true; A && A.scan() },
   pick: a => { S.bottle = { addr: a, name: found[a].name }; save(); A.connect(a) },
   disconnect: () => A.disconnect(),
   forget: () => { if (state !== 'off') A.disconnect(); S.bottle = null; save(); draw() },
   startCal, measure, saveCfg, clean: v => clean(+v),
+  blink, stopTest: () => { test.stop = true; draw() }, closeTest: () => { test = null; draw() },
   newFilter: () => { S.filter.from = Date.now(); save(); draw() },
   levelColor: v => { const [i, k] = v.split(':'); setLevel(+i, 'color', COLORS[k].rgb) },
   openLevel: i => { openLevel = openLevel === +i ? null : +i; draw() },
@@ -523,15 +587,20 @@ const field = (k, text) => `<label>${text}<input type="number" inputmode="numeri
 
 function head() {
   $('conn').className = state === 'on' ? 'on' : ''
-  $('conn').textContent = state === 'on' ? 'Připojeno' + (battery === null ? '' : ` · ${battery} %`) : state === 'connecting' ? 'Připojování…' : scanning ? 'Hledání…' : 'Nepřipojeno'
+  $('conn').textContent = state === 'on' ? 'Připojeno' + (battery === null ? '' : ` · ${battery} %`) : state === 'connecting' ? waiting ? 'Čekání na láhev' : 'Připojování…' : scanning ? 'Hledání…' : 'Nepřipojeno'
 }
+let searched = false
+const WAKE = '<p class="dim">Láhev může spát. Probudí ji stisk tlačítka na víčku našroubovaném na láhvi (spustí i čištění) nebo připojení nabíječky.</p>'
 function connection() {
+  if (waiting) return `<section><h2>Čekání na láhev</h2><p>Láhev se zatím neozvala. Hladina se připojí sama, jakmile bude dostupná.</p>${WAKE}
+    <p class="dim">Vypněte Bluetooth na dalších telefonech, které se k láhvi připojují.</p>${btn('disconnect', 'Zrušit čekání', 'wide')}</section>`
   if (state !== 'off') return ''
-  if (S.bottle) return `<section><h2>${esc(S.bottle.name || 'Láhev')}</h2><p class="dim">Mějte láhev u telefonu. Když se připojení nedaří, ukončete aplikaci LARQ.</p>
+  if (S.bottle) return `<section><h2>${esc(S.bottle.name || 'Láhev')}</h2><p class="dim">Mějte láhev u telefonu. Když se připojení nedaří, ukončete aplikaci LARQ. Láhev se nepáruje a PIN nemá: když o něj telefon žádá, okno zrušte.</p>
     ${btn('reconnect', auto && scanning ? 'Hledání…' : 'Připojit', 'main wide', '', scanning)}${btn('forget', 'Vybrat jinou láhev', 'wide')}</section>`
-  const list = Object.values(found).filter(d => d.name).sort((a, b) => /larq/i.test(b.name) - /larq/i.test(a.name) || b.rssi - a.rssi)
-  return `<section><h2>Výběr láhve</h2><p class="dim">Mějte láhev u telefonu. Když se připojení nedaří, ukončete aplikaci LARQ.</p>
+  const list = Object.values(found).sort((a, b) => b.rssi - a.rssi)
+  return `<section><h2>Výběr láhve</h2><p class="dim">Mějte láhev u telefonu. Když se připojení nedaří, ukončete aplikaci LARQ. Láhev se nepáruje a PIN nemá: když o něj telefon žádá, okno zrušte.</p>
     ${btn('scan', scanning ? 'Hledání…' : 'Hledat láhev', 'main wide', '', scanning)}
+    ${scanning || list.length || !searched ? '' : `<p>Žádná láhev LARQ se neozvala.</p>${WAKE}`}
     <ul>${list.map(d => `<li><span class="g">${esc(d.name)}</span>${btn('pick', 'Vybrat', '', d.addr)}</li>`).join('')}</ul></section>`
 }
 function bottle(ml) {
@@ -580,6 +649,7 @@ function levels(c) {
         <div class="line">Jas</div>${seg(`level|${i}|bright`, [.25, .5, .75, 1].map(b => [b, `${b * 100} %`]), l.bright)}
         <label>Oznámení v telefonu<select data-level="${i}:note">${[0, ...NOTES].map(m => `<option value="${m}"${m === (l.note || 0) ? ' selected' : ''}>${m ? EACH(m) : 'Neposílat'}</option>`).join('')}</select></label>
         ${l.note ? seg(`level|${i}|loud`, [[false, 'Potichu'], [true, 'Se zvukem']], !!l.loud) : ''}
+        ${testBtn(i)}
         ${i ? btn('dropLevel', 'Odebrat úroveň', 'wide', i) : ''}</div>` : ''}</div>` }).join('')}
     ${c.levels.length < 5 ? btn('addLevel', 'Přidat úroveň', 'wide') : ''}
     <p class="dim" style="margin:14px 0 0">Úroveň přepíná telefon při načtení z láhve, do té doby láhev bliká podle poslední. ${S.phone.sync ? `Na pozadí se načítá ${EACH(S.phone.sync).toLowerCase()}.` : 'Načítání na pozadí je vypnuté, zapíná se v Nastavení.'} Častější blikání a vyšší jas víc vybíjejí baterii.</p>
@@ -597,15 +667,15 @@ const views = {
     const c = shown(), every = EVERY.includes(c.every) ? EVERY : [...EVERY, c.every].sort((a, b) => a - b)
     return connection() + `<section><h2>Připomínky pití</h2>
       ${seg('cfg|style', [['off', 'Vypnuto'], ['one', 'Stejné'], ['plan', 'Podle plánu']], !c.remind ? 'off' : c.plan ? 'plan' : 'one')}
-      ${c.remind && c.plan ? levels(c) : c.remind ? `${dots('color', '', c.color)}
+      ${c.remind && c.plan ? levels(c) : c.remind ? `${dots('color', '', c.color)}${testBtn('')}
       ${pick('every', 'Jak často', every.map(m => [m, `${EACH(m)}`]), c.every)}
       <div class="line">Interval</div>${seg('cfg|mode', [[2, 'Přizpůsobený'], [1, 'Pevný']], c.mode)}<p class="dim">Přizpůsobený používá aplikace LARQ, láhev si ho může upravit. Pevný má blikat stále stejně často.</p>` : '<p class="dim">Láhev nebude připomínat pití.</p>'}</section>
       <section><h2>Noční klid</h2>${seg('cfg|night', [['off', 'Nikdy'], ['auto', 'V noci'], ['on', 'Stále']], c.night)}
       ${c.night === 'auto' ? `<label>Od<input type="time" data-cfg="from" value="${hhmm(c.from)}"></label><label>Do<input type="time" data-cfg="to" value="${hhmm(c.to)}"></label>` : ''}
       <p class="dim">V době klidu láhev nemá připomínat pití. Zda zhasne i světlo při čištění, zatím není ověřené.</p></section>
-      <section class="save${form ? ' dirty' : ''}">${btn('saveCfg', applying ? 'Ukládání…' : phoneOnly() ? 'Uložit oznámení' : 'Uložit do láhve', 'main wide', '', state !== 'on' && !phoneOnly() || applying)}
+      ${test ? testCard() : `<section class="save${form ? ' dirty' : ''}">${btn('saveCfg', applying ? 'Ukládání…' : phoneOnly() ? 'Uložit oznámení' : 'Uložit do láhve', 'main wide', '', state !== 'on' && !phoneOnly() || applying)}
       ${form && (state === 'on' || phoneOnly()) ? '' : `<p class="dim" style="margin:12px 0 0">${state !== 'on' ? 'Nejdřív připojte láhev.' : `${S.cfg ? 'Zobrazené nastavení je uložené.' : device ? 'Zobrazené nastavení je přečtené z láhve.' : 'Nastavení z láhve zatím není načtené.'}
-      Když ho změní aplikace LARQ, Hladina ho při dalším připojení obnoví.`}</p>`}</section>
+      Když ho změní aplikace LARQ, Hladina ho při dalším připojení obnoví.`}</p>`}</section>`}
       <section><h2>Čištění UV světlem</h2><p>${cleaning() ? 'Čištění probíhá.' : UI[ui] || 'Láhev se čistí i sama. Ruční spuštění funguje stejně jako tlačítko na víčku.'}</p>
       ${cleaning() ? btn('clean', 'Zastavit čištění', 'wide', 3, state !== 'on') : `<p class="dim">Víčko musí být našroubované na láhvi.</p>
         <div class="row">${btn('clean', 'Běžné', 'wide', 1, state !== 'on')}${btn('clean', 'Důkladné', 'wide', 2, state !== 'on')}</div>`}</section>
@@ -681,7 +751,7 @@ else {
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
       // Skrytá aplikace láhev uvolní, data potom mění jen načtení na pozadí.
-      if (S.phone.sync && A && !applying && !draft && !(scan && !scan.done)) { if (scanning) A.stopScan(); if (state !== 'off') A.disconnect() }
+      if (S.phone.sync && A && !applying && !testing() && !draft && !(scan && !scan.done)) { if (scanning) A.stopScan(); if (state !== 'off') A.disconnect() }
       return
     }
     if (state === 'off') load()

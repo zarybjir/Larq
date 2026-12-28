@@ -3,9 +3,11 @@
 Zjištěno 25. 12. 2026 z diagnostiky skutečné láhve (firmware 1.040, hardware 101) a z definice zpráv v aplikaci LARQ 1.11.3 (`cap_ble.proto`, verze 1.13). Sama definice do veřejného repozitáře nepatří.
 
 ## Spojení
-- Název v reklamním paketu začíná `LARQ_`. Párování není potřeba (stav 10 = nespárováno, data přesto chodí).
+- Název v reklamním paketu začíná `LARQ_`. Párování není potřeba (stav 10 = nespárováno, data přesto chodí). Aplikace LARQ přes systém páruje jen džbán, láhev nikdy.
+- Údaj výrobce v reklamním paketu: `0x59` s textem `CAP`. Podle něj nebo podle názvu Hladina láhev pozná.
 - Aplikace LARQ a Hladina mohou být ve stejném telefonu připojené současně. Odpovědi pak dostávají obě, rozlišují se číslem dotazu.
 - Služba `6e400001-b5a3-f393-e0a9-e50e24dcca9e`: dotazy se zapisují do `6e400002…` (zápis s potvrzením), odpovědi chodí jako oznámení z `6e400003…`.
+- Láhev může spát a neozývat se. Podpora LARQ radí probudit ji nabíječkou, uživatelé uvádějí i stisk tlačítka. Kdy přesně usíná, ověřeno není.
 - Baterie: standardní `2a19`, v procentech.
 
 ## Zprávy
@@ -55,6 +57,7 @@ Seřídí hodiny podle telefonu, vypne úsporný režim, když je zapnutý, a za
 ## Doloženo na skutečné láhvi
 - Historie: po zavření přišla měření 173 mm a 170 mm se spouštěčem 3, voda se mezi nimi neměnila. Opakovatelnost je tedy v jednotkách milimetrů.
 - Dotazy na prázdnou historii vracejí odpověď bez těla.
+- Vlastní kalibrace láhve (stav 11) se v záznamu z 25. 12. 2026 neobjevila. Zpráva pro její spuštění v definici je, aplikace LARQ ji ale neposílá. S kalibrací hladiny v Hladině nesouvisí.
 - Čištění hlásí stav 3, probíhající měření stav 12.
 
 ## Zatím neověřeno
@@ -62,6 +65,7 @@ Seřídí hodiny podle telefonu, vypne úsporný režim, když je zapnutý, a za
 - `RequestGetCapTimeSettings`: odpověď skutečné láhve zatím není zachycená. Bez ní se počítá s nulovým posunem hodin.
 - Zápis nastavení: přijetí láhví, skutečná barva, rozdíl mezi pevným a přizpůsobeným intervalem. Význam je jen z definice a z kódu aplikace LARQ.
 - Seřízení hodin, vypnutí úsporného režimu a spuštění čištění z Hladiny.
+- Zkouška blikání: jestli láhev přijme interval 60 s a při bliknutí hlásí stav 6.
 - Intervaly kratší než 30 minut a změna jasu.
 - Zda noční klid zhasne i světlo při automatickém čištění (každé 2 hodiny, 10 s) a při měření po zavření.
 

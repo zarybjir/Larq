@@ -23,8 +23,9 @@ function ask(hex){const f=Core.fields(Core.bytes(hex)),id=f[0].value,any=Core.fi
   if(name=='TimeSettings'){W.skew=Date.now()-Core.fields(Core.fields(new Uint8Array(b))[0].value)[0].value;return ok()}
   if(name=='PowerSavingMode'){W.saving=b[1];return ok()}
   if(name=='UvActivate'){clearTimeout(W.uv);W.ui=b[1]==3?0:W.open?10:b[1]+2;if(W.ui>2)W.uv=setTimeout(()=>W.ui=0,b[1]==2?60000:20000);return ok()}
-  W.sets.push(name);if(!W.ignore){let v=[...any[1].value];if(W.noColor&&name[0]=='H')v=sub(1,v.slice(2,v.indexOf(42,18)));W.set[name]=v}return E({t:'value',uuid:RX,hex:[13,...u4(id),16,1].map(x=>x.toString(16).padStart(2,'0')).join(''),push:true,ts:Date.now()})}
+  W.sets.push(name);W.setAt=Date.now();if(!W.ignore){let v=[...any[1].value];if(W.noColor&&name[0]=='H')v=sub(1,v.slice(2,v.indexOf(42,18)));W.set[name]=v}return E({t:'value',uuid:RX,hex:[13,...u4(id),16,1].map(x=>x.toString(16).padStart(2,'0')).join(''),push:true,ts:Date.now()})}
  if(W.set[name])send(id,name,W.set[name]);
+ if(name=='UiState'&&W.ui%6==0){const r=Core.response(Core_hex('HydroReminderSettings')).set,d=Date.now()-W.setAt;W.ui=!W.mute&&r.state==1&&r.interval==60&&d>=60000&&d%60000<3000?6:0}
  if(name=='UiState')send(id,name,[...(W.ui?[8,W.ui]:[]),...(W.saving?[16,1]:[])]);
  if(name=='TimeSettings')send(id,name,sub(1,[8,...vi(clock())]));
  if(name=='TofState'&&!W.noTof){const d=mm();W.log.push({ts:Math.floor(clock()/1000),k:0,mm:d});send(id,name,sub(1,[13,...u4(d),21,...u4(300)]))}
@@ -36,8 +37,9 @@ W.set={HydroReminderSettings:sub(1,[8,2,21,...u4(5*3600),29,...u4(22*3600),37,..
 window.larq=()=>{W.set.HydroReminderSettings=sub(1,[8,2,21,...u4(18000),29,...u4(79200),37,...u4(1800)])};
 window.Core_hex=n=>{const a=sub(3,[...sub(1,tx('type.googleapis.com/ResponseGetCap'+n)),...sub(2,W.set[n])]);return [13,1,0,0,0,16,1,...a].map(x=>x.toString(16).padStart(2,'0')).join('')};
 window.Android={version:()=>'1',widget(t){W.widget=JSON.parse(t)},pinWidget(){W.pinned=true},ask,mark(text){log({t:'mark',text})},
- scan(){E({t:'scan',on:true});E({t:'found',addr:'AA',name:'LARQ_test',rssi:-50});E({t:'found',addr:'BB',name:'TV',rssi:-40})},
- stopScan(){},connect(){E({t:'scan',on:false});E({t:'state',s:'connecting'});setTimeout(()=>{W.on=true;event_({t:'state',s:'on'});event_({t:'value',uuid:'00002a19-0000-1000-8000-00805f9b34fb',hex:'57',ts:Date.now()});event_({t:'value',uuid:'00002a28-0000-1000-8000-00805f9b34fb',hex:'312e303430',ts:Date.now()})},300)},
+ waitFor(a){W.waits=a;W.away=false;this.connect(a)},
+ scan(){E({t:'scan',on:true});if(W.away)return setTimeout(()=>event_({t:'scan',on:false}),2000);E({t:'found',addr:'AA',name:'LARQ_test',rssi:-50});E({t:'found',addr:'BB',name:'LARQ_jina',rssi:-60})},
+ stopScan(){},connect(){E({t:'scan',on:false});E({t:'state',s:'connecting'});setTimeout(()=>{if(W.asleep)return;W.on=true;event_({t:'state',s:'on'});event_({t:'value',uuid:'00002a19-0000-1000-8000-00805f9b34fb',hex:'57',ts:Date.now()});event_({t:'value',uuid:'00002a28-0000-1000-8000-00805f9b34fb',hex:'312e303430',ts:Date.now()})},300)},
  disconnect(){W.on=false;E({t:'state',s:'off'})},update(){},save(t){W.saved=t},
  load:()=>localStorage.telefon||'',store:t=>{localStorage.telefon=t;return true},schedule(m){W.minutes=m},background:()=>!!window.POZADI,notes:[],
  notify(...a){this.notes.push(a)},done(){W.done=true;W.on=false},allowNotices(){E({t:'notices',on:!W.deny})},saveData(t,n){W.backup=[t,n]},openData(){E({t:'restore',text:W.file})}};
@@ -58,6 +60,8 @@ with sync_playwright() as p:
                 pg.evaluate(f'lid({ml})'); tick(6000)
                 if ml==460: shot('krok')
                 pg.click('button:has-text("Změřit")'); tick(16000)
+        # cizí zařízení se zapomene
+        pg.evaluate("S.bottle={addr:'CC',name:'TV'};event_({t:'state',s:'off',other:true,error:'x'})"); assert pg.evaluate('S.bottle')is None
         pg.click('text=Hledat láhev'); tick(500); shot('vyber'); pg.click('ul button >> nth=0'); tick(1000)
         # světlý režim: měření na dotaz, tmavý: nejdřív neúspěch, potom jen měření po zavření víčka
         if scheme=='dark':
@@ -108,6 +112,17 @@ with sync_playwright() as p:
         pg.click('text=Uložit oznámení'); tick(500); assert pg.evaluate('[S.cfg.levels[2].note,S.cfg.levels[2].loud]')==[15,False] and cfg()['n']==n
         pg.click('nav >> text=Nastavení'); assert pg.is_visible('text=řídí úrovněmi') and not pg.is_visible('text=Připomenout pití'); pg.click('nav >> text=Láhev')
         pg.click('text=Připojit'); tick(8000)
+        # zkouška blikání: barva úrovně, vrácení nastavení, přerušené spojení, láhev bez hlášení
+        was=pg.evaluate('JSON.stringify(W.set)'); pg.evaluate("openLevel=1;draw()"); pg.click('text=Vyzkoušet blikání'); tick(3000); assert rem()==[1,1,[.75,.75,0]], rem()
+        assert pg.evaluate("Core.response(Core_hex('DoNotDisturbSettings')).set.state")==0 and not pg.is_visible('text=Uložit do láhve'); tick(7000); shot('zkouska')
+        tick(125000); shot('zkouska-konec'); assert pg.is_visible('text=nahlásila bliknutí v') and pg.is_visible('text=nastavení je vrácené') and pg.evaluate('JSON.stringify(W.set)')==was and pg.evaluate('S.before')is None
+        pg.click('text=Zavřít'); pg.evaluate("act.blink(1)"); tick(5000); pg.evaluate('Android.disconnect()'); tick(9000); assert pg.is_visible('text=Spojení se přerušilo') and rem()[1]==1 and pg.evaluate('!!S.before')
+        pg.click('text=Připojit'); tick(9000); assert pg.evaluate('S.before')is None and pg.evaluate('JSON.stringify(W.set)')==was; pg.click('text=Zavřít')
+        pg.evaluate("W.mute=true;W.ui=11;act.blink(0)"); tick(190000); assert pg.is_visible('text=vlastní kalibrace') and pg.is_visible('text=žádné bliknutí nenahlásila') and pg.evaluate('JSON.stringify(W.set)')==was; pg.click('text=Zavřít'); pg.evaluate("W.ui=0;openLevel=null;draw()")
+        # spící láhev: po hledání se čeká, připojí se sama
+        pg.evaluate('Android.disconnect()'); tick(500); pg.evaluate('W.away=true;W.asleep=true;scrollTo(0,0)'); pg.click('text=Připojit'); tick(6000); shot('cekani')
+        assert pg.is_visible('text=Čekání na láhev') and pg.evaluate('W.waits')=='AA'; pg.click('text=Zrušit čekání'); tick(500); assert pg.is_visible('text=Vybrat jinou láhev')
+        pg.evaluate('W.away=true;W.asleep=false'); pg.click('text=Připojit'); tick(9000); assert pg.evaluate('state')=='on' and not pg.is_visible('text=Zrušit čekání')
         keep=pg.evaluate('JSON.stringify(S.log)'); pg.evaluate('S.log=S.log.map(x=>({...x,ml:1}))'); tick(6000); late=pg.evaluate('behind(S.cfg)'); print('pozadu',round(late),rem())
         assert rem()==([1,10,[.3,0,.5]] if late>=500 else [1,60,[.75,.75,0]]), 'úroveň se přepne sama'
         n=cfg()['n']; tick(12000); assert cfg()['n']==n, 'beze změny úrovně se nezapisuje'

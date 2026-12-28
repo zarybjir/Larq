@@ -49,6 +49,8 @@ open class Bridge(private val ctx: Context, private val ble: Ble, private val re
 
     @JavascriptInterface open fun background() = false
     @JavascriptInterface open fun connect(address: String) = ui { ble.connect(address) }
+    /** Připojí láhev, jakmile se ozve. Funguje i ve chvíli, kdy ji drží aplikace LARQ a hledání ji proto nevidí. */
+    @JavascriptInterface fun waitFor(address: String) = ui { ble.connect(address, true, true) }
     @JavascriptInterface fun disconnect() = ui { ble.disconnect() }
     @JavascriptInterface fun ask(hex: String) = ui { ble.ask(hex) }
     /** Značka do záznamu: co se s láhví právě děje. */

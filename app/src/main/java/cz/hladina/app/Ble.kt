@@ -53,7 +53,10 @@ class Ble(private val ctx: Context, private val emit: (JSONObject) -> Unit) {
             val seen = adverts.getOrPut(r.device.address) { LinkedHashMap() }
             if (hex !in seen && seen.size < 100) seen[hex] = JSONObject().put("t", "adv").put("ts", System.currentTimeMillis())
                 .put("name", r.scanRecord?.deviceName ?: r.device.name ?: "").put("rssi", r.rssi).put("hex", hex)
-            ev("found", "addr" to r.device.address, "name" to (r.scanRecord?.deviceName ?: r.device.name ?: ""), "rssi" to r.rssi)
+            val name = r.scanRecord?.deviceName ?: r.device.name ?: ""
+            // Jen láhve: cizí zařízení (televize, pračka) by po připojení mohlo chtít PIN.
+            val larq = name.startsWith("LARQ", true) || r.scanRecord?.getManufacturerSpecificData(0x59)?.toString(Charsets.US_ASCII) == "CAP"
+            if (larq) ev("found", "addr" to r.device.address, "name" to name.ifEmpty { "LARQ" }, "rssi" to r.rssi)
         }
         override fun onScanFailed(errorCode: Int) { main.post { scanning = false; ev("scan", "on" to false, "error" to "Hledání selhalo (kód $errorCode).") } }
     }
@@ -80,8 +83,8 @@ class Ble(private val ctx: Context, private val emit: (JSONObject) -> Unit) {
 
     val connected get() = gatt != null
 
-    /** direct = bez předchozího hledání, telefon tedy nezná typ adresy. Nordic používá náhodnou stálou, ta začíná bity 11. */
-    fun connect(address: String, direct: Boolean = false) {
+    /** wait = čekat bez časového limitu, až se láhev ozve. direct = bez předchozího hledání, telefon tedy nezná typ adresy. Nordic používá náhodnou stálou, ta začíná bity 11. */
+    fun connect(address: String, direct: Boolean = false, wait: Boolean = false) {
         stopScan()
         close()
         val device = runCatching {
@@ -92,7 +95,7 @@ class Ble(private val ctx: Context, private val emit: (JSONObject) -> Unit) {
         ev("state", "s" to "connecting")
         adverts[address]?.values?.forEach(emit)
         adverts.clear()
-        gatt = device.connectGatt(ctx, false, callback, BluetoothDevice.TRANSPORT_LE)
+        gatt = device.connectGatt(ctx, wait, callback, BluetoothDevice.TRANSPORT_LE)
     }
 
     fun close() {
@@ -157,6 +160,11 @@ class Ble(private val ctx: Context, private val emit: (JSONObject) -> Unit) {
         // Služby se mohou ohlásit dvakrát, když láhev současně používá aplikace LARQ.
         if (started) return
         started = true
+        // Bez datové služby to není láhev. Odpojit dřív, než čtení vyvolá párování.
+        if (g.getService(SERVICE) == null) {
+            close()
+            return ev("state", "s" to "off", "other" to true, "error" to "Vybrané zařízení není láhev LARQ.")
+        }
         val list = JSONArray()
         for (s in g.services) {
             val chars = JSONArray()

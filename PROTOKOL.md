@@ -7,6 +7,7 @@ Zjištěno 25. 12. 2026 z diagnostiky skutečné láhve (firmware 1.040, hardwar
 - Údaj výrobce v reklamním paketu: `0x59` s textem `CAP`. Podle něj nebo podle názvu Hladina láhev pozná.
 - Aplikace LARQ a Hladina mohou být ve stejném telefonu připojené současně. Odpovědi pak dostávají obě, rozlišují se číslem dotazu.
 - Služba `6e400001-b5a3-f393-e0a9-e50e24dcca9e`: dotazy se zapisují do `6e400002…` (zápis s potvrzením), odpovědi chodí jako oznámení z `6e400003…`.
+- Aplikace LARQ poznává svou láhev podle názvu (je v něm její číslo), adresu bere vždy z nového hledání. Hladina hledá stejně, adresa se může změnit.
 - Láhev může spát a neozývat se. Podpora LARQ radí probudit ji nabíječkou, uživatelé uvádějí i stisk tlačítka. Kdy přesně usíná, ověřeno není.
 - Baterie: standardní `2a19`, v procentech.
 

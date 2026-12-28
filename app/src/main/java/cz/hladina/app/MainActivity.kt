@@ -84,16 +84,19 @@ class MainActivity : Activity() {
 
     private val permissions = arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
 
-    private fun scan() {
-        if (permissions.all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }) ble.startScan()
-        else requestPermissions(permissions, ASK_BLUETOOTH)
+    private var allowed: () -> Unit = {}
+    /** Spustí run hned, nebo po povolení Bluetooth. */
+    private fun withBluetooth(run: () -> Unit) {
+        if (permissions.all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }) return run()
+        allowed = run
+        requestPermissions(permissions, ASK_BLUETOOTH)
     }
 
     override fun onRequestPermissionsResult(code: Int, names: Array<String>, results: IntArray) {
         if (code == ASK_NOTICES) return send(JSONObject().put("t", "notices").put("on", Notices.enabled(this)))
         if (code != ASK_BLUETOOTH) return
-        if (results.isNotEmpty() && results.all { it == PackageManager.PERMISSION_GRANTED }) ble.startScan()
-        else say("Bez oprávnění Zařízení v okolí nelze láhev najít.")
+        if (results.isNotEmpty() && results.all { it == PackageManager.PERMISSION_GRANTED }) allowed()
+        else send(JSONObject().put("t", "state").put("s", "off").put("stop", true).put("error", "Bez oprávnění Zařízení v okolí nelze láhev najít."))
     }
 
     @Deprecated("Deprecated in Java")
@@ -155,7 +158,8 @@ class MainActivity : Activity() {
         name.endsWith("index.android.bundle") || name.endsWith("arm64-v8a/libapp.so")
 
     inner class Screen : Bridge(this, ble, record) {
-        @JavascriptInterface fun scan() = runOnUiThread { this@MainActivity.scan() }
+        @JavascriptInterface fun scan() = runOnUiThread { withBluetooth { ble.startScan() } }
+        @JavascriptInterface override fun waitFor(address: String, name: String) = runOnUiThread { withBluetooth { ble.waitFor(address, name) } }
         @JavascriptInterface fun stopScan() = runOnUiThread { ble.stopScan() }
         @JavascriptInterface fun update() = Updater.run(this@MainActivity)
         @JavascriptInterface fun save(text: String, larq: Boolean) = runOnUiThread {

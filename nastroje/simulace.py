@@ -37,10 +37,10 @@ W.set={HydroReminderSettings:sub(1,[8,2,21,...u4(5*3600),29,...u4(22*3600),37,..
 window.larq=()=>{W.set.HydroReminderSettings=sub(1,[8,2,21,...u4(18000),29,...u4(79200),37,...u4(1800)])};
 window.Core_hex=n=>{const a=sub(3,[...sub(1,tx('type.googleapis.com/ResponseGetCap'+n)),...sub(2,W.set[n])]);return [13,1,0,0,0,16,1,...a].map(x=>x.toString(16).padStart(2,'0')).join('')};
 window.Android={version:()=>'1',widget(t){W.widget=JSON.parse(t)},pinWidget(n){W.pinned=n},ask,mark(text){log({t:'mark',text})},
- waitFor(a){W.waits=a;W.away=false;this.connect(a)},
- scan(){E({t:'scan',on:true});if(W.away)return setTimeout(()=>event_({t:'scan',on:false}),2000);E({t:'found',addr:'AA',name:'LARQ_test',rssi:-50});E({t:'found',addr:'BB',name:'LARQ_jina',rssi:-60})},
+ waitFor(a,n){W.waits=[a,n];E({t:'state',s:'connecting'});clearInterval(W.seek);W.seek=setInterval(()=>{if(W.asleep)return;clearInterval(W.seek);if(W.moved)event_({t:'addr',addr:W.moved,changed:true});this.connect(a)},200)},
+ scan(){E({t:'scan',on:true});E({t:'found',addr:'AA',name:'LARQ_test',rssi:-50});E({t:'found',addr:'BB',name:'LARQ_jina',rssi:-60})},
  stopScan(){},connect(){E({t:'scan',on:false});E({t:'state',s:'connecting'});setTimeout(()=>{if(W.asleep)return;W.on=true;event_({t:'state',s:'on'});event_({t:'value',uuid:'00002a19-0000-1000-8000-00805f9b34fb',hex:'57',ts:Date.now()});event_({t:'value',uuid:'00002a28-0000-1000-8000-00805f9b34fb',hex:'312e303430',ts:Date.now()})},300)},
- disconnect(){W.on=false;E({t:'state',s:'off'})},update(){},save(t){W.saved=t},
+ disconnect(){W.on=false;clearInterval(W.seek);E({t:'state',s:'off'})},update(){},save(t){W.saved=t},
  load:()=>localStorage.telefon||'',store:t=>{localStorage.telefon=t;return true},schedule(m){W.minutes=m},background:()=>!!window.POZADI,notes:[],
  notify(...a){this.notes.push(a)},done(){W.done=true;W.on=false},allowNotices(){E({t:'notices',on:!W.deny})},saveData(t,n){W.backup=[t,n]},openData(){E({t:'restore',text:W.file})}};
 '''
@@ -88,15 +88,15 @@ with sync_playwright() as p:
         got=cfg(); print('nastaveni',got); assert got['c']==want and got['n']==2
         assert pg.evaluate("Core.response(Core_hex('DoNotDisturbSettings')).set.snooze")==15, 'neznámé pole zůstává'
         pg.evaluate("larq()")  # přepsala LARQ
-        pg.evaluate('Android.disconnect()'); tick(500); pg.click('text=Připojit'); tick(8000); got=cfg(); assert got['c']==want and got['n']==3, got
-        pg.evaluate('Android.disconnect()'); tick(500); pg.click('text=Připojit'); tick(8000); assert cfg()['n']==3, 'beze změny se nezapisuje'
+        pg.evaluate('act.disconnect()'); tick(500); pg.click('text=Připojit'); tick(8000); got=cfg(); assert got['c']==want and got['n']==3, got
+        pg.evaluate('act.disconnect()'); tick(500); pg.click('text=Připojit'); tick(8000); assert cfg()['n']==3, 'beze změny se nezapisuje'
         pg.evaluate('W.ignore=true'); pg.click('[aria-label=Červená]'); pg.click('text=Uložit do láhve'); tick(2000)
         assert pg.evaluate('S.cfg.color')==[0,1,0] and pg.is_visible('text=nepřijala barvu')
         pg.select_option('[data-cfg=every]','30'); pg.click('text=Uložit do láhve'); tick(2000); shot('lahev-chyba')
         assert pg.evaluate('S.cfg.every')==90 and pg.is_visible('text=nepotvrdila'); pg.evaluate('W.ignore=false;W.noColor=true')
         pg.select_option('[data-cfg=every]','60'); pg.click('text=Uložit do láhve'); tick(2000); shot('lahev-bez-barvy')
         assert pg.is_visible('text=nepřijala barvu') and pg.evaluate('[S.cfg.every,S.cfg.color]')==[60,None] and cfg()['c']['every']==60
-        n=cfg()['n']; pg.evaluate('Android.disconnect()'); tick(500); pg.click('text=Připojit'); tick(8000); assert cfg()['n']==n
+        n=cfg()['n']; pg.evaluate('act.disconnect()'); tick(500); pg.click('text=Připojit'); tick(8000); assert cfg()['n']==n
         # úrovně podle plánu: v Praze je po 11. hodině, plán od 7:15 do 22:30
         pg.evaluate('W.noColor=false'); rem=lambda:pg.evaluate("(x=>[x.state,x.interval/60,x.color.slice(0,3).map(v=>Math.round(v*100)/100)])(Core.response(Core_hex('HydroReminderSettings')).set)")
         pg.click('[data-v="cfg|style|plan"]'); late=pg.evaluate('behind(shown())'); print('pozadu',round(late)); assert late<0
@@ -107,7 +107,7 @@ with sync_playwright() as p:
         pg.fill('[data-level="1:behind"]','300'); pg.dispatch_event('[data-level="1:behind"]','change'); pg.click('text=Uložit do láhve'); tick(2000); pg.evaluate('scrollTo(0,0)'); tick(5000); shot('urovne'); pg.evaluate('scrollTo(0,650)'); shot('urovne2')
         # oznámení úrovní: uloží se i bez spojení a zapnou načítání na pozadí
         assert pg.evaluate('[S.phone.sync,W.minutes]')==[30,30]
-        pg.evaluate('Android.disconnect()'); tick(500); n=cfg()['n']; assert not pg.is_enabled('text=Uložit do láhve')
+        pg.evaluate('act.disconnect()'); tick(500); n=cfg()['n']; assert not pg.is_enabled('text=Uložit do láhve')
         pg.click('[data-a=openLevel][data-v="2"]'); pg.select_option('[data-level="2:note"]','15'); pg.click('[data-v="level|2|loud|false"]'); pg.locator('[data-level="2:note"]').scroll_into_view_if_needed(); tick(5000); shot('urovne-oznameni')
         pg.click('text=Uložit oznámení'); tick(500); assert pg.evaluate('[S.cfg.levels[2].note,S.cfg.levels[2].loud]')==[15,False] and cfg()['n']==n
         pg.click('nav >> text=Nastavení'); assert pg.is_visible('text=řídí úrovněmi') and not pg.is_visible('text=Připomenout pití'); pg.click('nav >> text=Láhev')
@@ -116,13 +116,16 @@ with sync_playwright() as p:
         was=pg.evaluate('JSON.stringify(W.set)'); pg.evaluate("openLevel=1;draw()"); pg.click('text=Vyzkoušet blikání'); tick(3000); assert rem()==[1,1,[.75,.75,0]], rem()
         assert pg.evaluate("Core.response(Core_hex('DoNotDisturbSettings')).set.state")==0 and not pg.is_visible('text=Uložit do láhve'); tick(7000); shot('zkouska')
         tick(125000); shot('zkouska-konec'); assert pg.is_visible('text=nahlásila bliknutí v') and pg.is_visible('text=nastavení je vrácené') and pg.evaluate('JSON.stringify(W.set)')==was and pg.evaluate('S.before')is None
-        pg.click('text=Zavřít'); pg.evaluate("act.blink(1)"); tick(5000); pg.evaluate('Android.disconnect()'); tick(9000); assert pg.is_visible('text=Spojení se přerušilo') and rem()[1]==1 and pg.evaluate('!!S.before')
+        pg.click('text=Zavřít'); pg.evaluate("act.blink(1)"); tick(5000); pg.evaluate('act.disconnect()'); tick(9000); assert pg.is_visible('text=Spojení se přerušilo') and rem()[1]==1 and pg.evaluate('!!S.before')
         pg.click('text=Připojit'); tick(9000); assert pg.evaluate('S.before')is None and pg.evaluate('JSON.stringify(W.set)')==was; pg.click('text=Zavřít')
         pg.evaluate("W.mute=true;W.ui=11;act.blink(0)"); tick(190000); assert pg.is_visible('text=vlastní kalibrace') and pg.is_visible('text=žádné bliknutí nenahlásila') and pg.evaluate('JSON.stringify(W.set)')==was; pg.click('text=Zavřít'); pg.evaluate("W.ui=0;openLevel=null;draw()")
-        # spící láhev: po hledání se čeká, připojí se sama
-        pg.evaluate('Android.disconnect()'); tick(500); pg.evaluate('W.away=true;W.asleep=true;scrollTo(0,0)'); pg.click('text=Připojit'); tick(6000); shot('cekani')
-        assert pg.is_visible('text=Čekání na láhev') and pg.evaluate('W.waits')=='AA'; pg.click('text=Zrušit čekání'); tick(500); assert pg.is_visible('text=Vybrat jinou láhev')
-        pg.evaluate('W.away=true;W.asleep=false'); pg.click('text=Připojit'); tick(9000); assert pg.evaluate('state')=='on' and not pg.is_visible('text=Zrušit čekání')
+        # spící láhev: aplikace čeká a připojí se sama, i když láhev změnila adresu
+        pg.evaluate('act.disconnect()'); tick(9000); assert pg.evaluate('state')=='off', 'po ručním odpojení se nepřipojuje'
+        pg.evaluate('W.asleep=true;scrollTo(0,0)'); pg.click('text=Připojit'); tick(6000); shot('cekani')
+        assert pg.is_visible('text=Čekání na láhev') and pg.evaluate('W.waits')==['AA','LARQ_test']; pg.click('text=Zrušit čekání'); tick(500); assert pg.is_visible('text=Vybrat jinou láhev')
+        pg.click('text=Připojit'); tick(3000); pg.evaluate("W.moved='A2';W.asleep=false"); tick(9000); assert pg.evaluate('[state,S.bottle.addr]')==['on','A2'] and not pg.is_visible('text=Zrušit čekání')
+        # výpadek spojení se obnoví sám
+        pg.evaluate("W.on=false;event_({t:'state',s:'off',error:'x'})"); tick(1000); assert pg.evaluate('state')=='off'; tick(9000); assert pg.evaluate('state')=='on'
         keep=pg.evaluate('JSON.stringify(S.log)'); pg.evaluate('S.log=S.log.map(x=>({...x,ml:1}))'); tick(6000); late=pg.evaluate('behind(S.cfg)'); print('pozadu',round(late),rem())
         assert rem()==([1,10,[.3,0,.5]] if late>=500 else [1,60,[.75,.75,0]]), 'úroveň se přepne sama'
         n=cfg()['n']; tick(12000); assert cfg()['n']==n, 'beze změny úrovně se nezapisuje'
@@ -139,7 +142,7 @@ with sync_playwright() as p:
         pg.fill('[data-filter=from]','2026-11-01'); pg.dispatch_event('[data-filter=from]','change'); pg.click('nav >> text=Dnes'); assert pg.is_visible('text=brzy potřeba')
         pg.evaluate('scrollTo(0,9999)'); shot('dnes-dny')
         # vybití láhve: hodiny od roku 1970, stará historie je v budoucnosti a nesmí se započítat znovu
-        n=pg.evaluate('S.log.length'); pg.evaluate('Android.disconnect();W.skew=Date.now()-5000'); tick(500); pg.click('text=Připojit'); tick(8000)
+        n=pg.evaluate('S.log.length'); pg.evaluate('act.disconnect();W.skew=Date.now()-5000'); tick(500); pg.click('text=Připojit'); tick(8000)
         assert pg.evaluate('[S.log.length,Math.abs(W.skew)<2000]')==[n,True]
         pg.evaluate(f'lid(680)'); tick(7000); pg.evaluate('lid(500)'); tick(7000); assert pg.evaluate('S.log.length')==n+1, 'po vybití se měří dál'
         pg.click('nav >> text=Nastavení'); shot('dia'); pg.click('text=Uložit diagnostiku')
@@ -171,7 +174,7 @@ with sync_playwright() as p:
             bg=c.new_page(); bg.on('pageerror',lambda e:errs.append(str(e))); bg.clock.install(time=(now+hours*3600000)/1000)
             bg.add_init_script('window.POZADI=true;'+MOCK+f';W.skew=0;W.log={json.dumps(log)};{extra}')
             bg.goto('file://'+ROOT+'/app/src/main/assets/index.html')
-            for _ in range(60):
+            for _ in range(110):
                 if bg.evaluate('!!W.done'): break
                 bg.clock.run_for(500)
             r=bg.evaluate('[!!W.done,Android.notes.map(x=>x.slice(0,3)),S.log.length,document.getElementById("view").innerHTML]'); bg.close(); return r
@@ -179,7 +182,7 @@ with sync_playwright() as p:
         r=job(2,[{'ts':t+1200,'k':3,'mm':mm[-1]},{'ts':t+1800,'k':3,'mm':mm[2]}]); print('pozadi',r[:3],'dnes',pg.evaluate('Core.total(JSON.parse(localStorage.telefon).log,Date.now())'),n)
         assert r[0] and r[2]==n+1 and [x[0] for x in r[1]]==[1,3] and r[3]=='', 'nové pití, po 1,5 h připomínka, opotřebený filtr'
         r=job(2.2,[]); assert r[0] and r[1]==[], 'neopakuje se hned'
-        r=job(3.5,[],"Android.connect=()=>E({t:'state',s:'off',error:'x'});"); print('mimo dosah',r[1]); assert r[0] and 'nebyla v dosahu' in r[1][0][2]
+        r=job(3.5,[],'W.asleep=true;'); print('mimo dosah',r[1]); assert r[0] and 'nebyla v dosahu' in r[1][0][2]
         r=job(13,[]); assert r[0] and r[1]==[], 'v noci ticho'
         hide(False); tick(1500); assert pg.evaluate('S.log.length')==n+1, 'obrazovka převezme data z pozadí'
         pg.click('nav >> text=Nastavení'); pg.click('text=Uložit zálohu'); assert pg.evaluate('W.backup[1]').startswith('hladina-zaloha-2026-12-28')

@@ -54,10 +54,8 @@ class SyncJob : JobService() {
         params?.let { params = null; jobFinished(it, false) }
     }
 
-    inner class Quiet(ctx: Context, private val link: Ble, record: Record) : Bridge(ctx, link, record) {
+    inner class Quiet(ctx: Context, link: Ble, record: Record) : Bridge(ctx, link, record) {
         @JavascriptInterface override fun background() = true
-        /** Bez hledání: to Android se zhasnutou obrazovkou omezuje. */
-        @JavascriptInterface override fun connect(address: String) = ui { link.connect(address, true) }
         @JavascriptInterface fun notify(id: Int, title: String, text: String, quiet: Boolean) = ui { Notices.show(this@SyncJob, id, title, text, quiet) }
         @JavascriptInterface fun done() = ui { finish() }
     }

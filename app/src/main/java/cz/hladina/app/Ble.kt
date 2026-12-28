@@ -10,6 +10,7 @@ import android.bluetooth.BluetoothGattDescriptor
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
 import android.bluetooth.le.ScanCallback
+import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
 import android.content.Context
@@ -60,6 +61,34 @@ class Ble(private val ctx: Context, private val emit: (JSONObject) -> Unit) {
         }
         override fun onScanFailed(errorCode: Int) { main.post { scanning = false; ev("scan", "on" to false, "error" to "Hledání selhalo (kód $errorCode).") } }
     }
+    /** Hledání vybrané láhve podle názvu. Adresu může láhev změnit, stejně ji hledá i aplikace LARQ. */
+    private var seeker: ScanCallback? = null
+    private fun stopSeek() { seeker?.let { s -> runCatching { adapter?.bluetoothLeScanner?.stopScan(s) } }; seeker = null }
+
+    /**
+     * Čeká bez časového limitu, až se láhev ozve, a připojí ji. Zároveň čeká na poslední známou adresu:
+     * láhev připojená k aplikaci LARQ ve stejném telefonu se neohlašuje a hledání ji nevidí.
+     */
+    fun waitFor(address: String, name: String) {
+        val scanner = adapter?.takeIf { it.isEnabled }?.bluetoothLeScanner
+            ?: return ev("state", "s" to "off", "stop" to true, "error" to "Bluetooth je vypnutý.")
+        connect(address, true, true)
+        if (!name.startsWith("LARQ_", true)) return
+        val s = object : ScanCallback() {
+            override fun onScanResult(callbackType: Int, r: ScanResult) { main.post {
+                if (seeker !== this) return@post
+                stopSeek()
+                ev("addr", "addr" to r.device.address, "changed" to (r.device.address != address))
+                open(r.device, false)
+            } }
+        }
+        seeker = s
+        // Filtr je nutný, bez něj Android se zhasnutou obrazovkou nehledá.
+        runCatching {
+            scanner.startScan(listOf(ScanFilter.Builder().setDeviceName(name).build()), ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), s)
+        }.onFailure { seeker = null; ev("err", "op" to "seek", "error" to "${it.message}") }
+    }
+
     private val scanEnd = Runnable { stopScan() }
 
     fun startScan() {
@@ -95,10 +124,16 @@ class Ble(private val ctx: Context, private val emit: (JSONObject) -> Unit) {
         ev("state", "s" to "connecting")
         adverts[address]?.values?.forEach(emit)
         adverts.clear()
+        open(device, wait)
+    }
+
+    private fun open(device: BluetoothDevice, wait: Boolean) {
+        gatt?.let { it.disconnect(); it.close() }
         gatt = device.connectGatt(ctx, wait, callback, BluetoothDevice.TRANSPORT_LE)
     }
 
     fun close() {
+        stopSeek()
         main.removeCallbacks(poll)
         main.removeCallbacks(timeout)
         queue.clear()
@@ -202,8 +237,9 @@ class Ble(private val ctx: Context, private val emit: (JSONObject) -> Unit) {
         override fun onConnectionStateChange(g: BluetoothGatt, status: Int, state: Int) {
             on(g) {
                 if (state == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS) {
+                    stopSeek()
                     if (!g.requestMtu(247)) g.discoverServices()
-                } else {
+                } else if (seeker == null) { // jinak selhala jen stará adresa, hledání běží dál
                     close()
                     ev("state", "s" to "off", "error" to if (status == 0) "" else "Spojení se přerušilo (kód $status).")
                 }

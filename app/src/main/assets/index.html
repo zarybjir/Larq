@@ -104,7 +104,7 @@ function save() {
   widget()
 }
 
-let tab = 'dnes', state = 'off', scanning = false, found = {}, auto = false, waiting = false, services = [], last = new Map(), battery = null
+let tab = 'dnes', state = 'off', scanning = false, found = {}, waiting = false, wanted = false, retry = 0, services = [], last = new Map(), battery = null
 let draft = null          // rozpracovaná kalibrace {steps, i}
 let probe = null          // právě probíhající měření (objekt), jinak null
 let scan = null           // řízený sken {i, until, count, keys, skipped, done}
@@ -132,27 +132,42 @@ window.event_ = e => {
   if (e.t === 'notices') return noticesAllowed(e.on)
   if (e.t === 'restore') { restored = Core.restore(e.text); if (!restored) toast('Soubor není záloha aplikace Hladina.'); return draw() }
   if (e.t === 'say') return toast(e.text)
-  if (e.t === 'scan') { scanning = e.on; if (e.error) toast(e.error); if (!e.on && auto) { auto = false; if (state === 'off' && !e.error) { waiting = true; A.waitFor(S.bottle.addr) } } return draw() }
+  if (e.t === 'scan') { scanning = e.on; if (e.error) toast(e.error); return draw() }
+  if (e.t === 'addr') { if (e.changed) mark('láhev má jinou adresu'); S.bottle.addr = e.addr; return save() }
   if (e.t === 'found') {
-    if (auto && S.bottle && e.addr === S.bottle.addr) { auto = false; return A.connect(e.addr) }
     const isNew = !found[e.addr]; found[e.addr] = e
-    if (isNew && !auto) draw()
+    if (isNew) draw()
     return
   }
   if (e.t === 'state') {
     state = e.s; if (e.error) toast(e.error)
     if (state !== 'connecting') waiting = false
+    if (e.stop) wanted = false
     if (e.other) { S.bottle = null; save() }
     if (state !== 'on') {
       session++
       if (probe) { probe = null; mark('kalibrace přerušeno') }
       if (scan && scan.until) { stopStep(); mark(`krok ${STEPS[scan.i][0]} přerušeno`); toast('Spojení se přerušilo, krok je potřeba opakovat.') }
-      if (state === 'off') finish(false)
+      if (state === 'off') { finish(false); again() }
     } else sync(++session)
     return draw()
   }
   if (e.t === 'services') { services = e.list; return }
   if (e.t === 'value') return value(e)
+}
+
+let searched = false
+/** Čeká na vybranou láhev a připojí ji, jakmile se ozve. */
+function reconnect() {
+  if (!A || !S.bottle) return
+  wanted = waiting = true; state = 'connecting'
+  A.waitFor(S.bottle.addr, S.bottle.name || '')
+  draw()
+}
+/** Spojení spadlo samo: otevřená aplikace ho obnoví. */
+function again() {
+  clearTimeout(retry)
+  if (!BG) retry = setTimeout(() => { if (wanted && state === 'off' && S.bottle && !document.hidden) reconnect() }, 6500) // častější hledání Android odmítá
 }
 
 function value(e) {
@@ -515,11 +530,11 @@ const left = () => `Měření, zbývá ${Math.max(0, Math.ceil((scan.until - Dat
 // ---- akce ----
 const act = {
   tab: t => { tab = t; if (t === 'lahev' && !applying) form = null; draw(); scrollTo(0, 0) },
-  scan: () => { found = {}; searched = true; auto = false; A ? A.scan() : toast('Mimo telefon není Bluetooth dostupné.') },
-  reconnect: () => { auto = true; A && A.scan() },
-  pick: a => { S.bottle = { addr: a, name: found[a].name }; save(); A.connect(a) },
-  disconnect: () => A.disconnect(),
-  forget: () => { if (state !== 'off') A.disconnect(); S.bottle = null; save(); draw() },
+  scan: () => { found = {}; searched = true; A ? A.scan() : toast('Mimo telefon není Bluetooth dostupné.') },
+  reconnect,
+  pick: a => { S.bottle = { addr: a, name: found[a].name }; save(); wanted = true; A.connect(a) },
+  disconnect: () => { wanted = false; A.disconnect() },
+  forget: () => { wanted = false; if (state !== 'off') A.disconnect(); S.bottle = null; save(); draw() },
   startCal, measure, saveCfg, clean: v => clean(+v),
   blink, stopTest: () => { test.stop = true; draw() }, closeTest: () => { test = null; draw() },
   newFilter: () => { S.filter.from = Date.now(); save(); draw() },
@@ -590,14 +605,13 @@ function head() {
   $('conn').className = state === 'on' ? 'on' : ''
   $('conn').textContent = state === 'on' ? 'Připojeno' + (battery === null ? '' : ` · ${battery} %`) : state === 'connecting' ? waiting ? 'Čekání na láhev' : 'Připojování…' : scanning ? 'Hledání…' : 'Nepřipojeno'
 }
-let searched = false
-const WAKE = '<p class="dim">Láhev může spát. Probudí ji stisk tlačítka na víčku našroubovaném na láhvi (spustí i čištění) nebo připojení nabíječky.</p>'
+const WAKE = '<p class="dim">Láhev může spát. Probudí ji stisk tlačítka na víčku našroubovaném na láhvi (spustí i čištění) nebo připojení nabíječky. Pomoci může i otevření víčka.</p>'
 function connection() {
-  if (waiting) return `<section><h2>Čekání na láhev</h2><p>Láhev se zatím neozvala. Hladina se připojí sama, jakmile bude dostupná.</p>${WAKE}
+  if (waiting) return `<section><h2>Čekání na láhev</h2><p>Hladina se připojí sama, jakmile se láhev ozve.</p>${WAKE}
     <p class="dim">Vypněte Bluetooth na dalších telefonech, které se k láhvi připojují.</p>${btn('disconnect', 'Zrušit čekání', 'wide')}</section>`
   if (state !== 'off') return ''
   if (S.bottle) return `<section><h2>${esc(S.bottle.name || 'Láhev')}</h2><p class="dim">Mějte láhev u telefonu. Když se připojení nedaří, ukončete aplikaci LARQ. Láhev se nepáruje a PIN nemá: když o něj telefon žádá, okno zrušte.</p>
-    ${btn('reconnect', auto && scanning ? 'Hledání…' : 'Připojit', 'main wide', '', scanning)}${btn('forget', 'Vybrat jinou láhev', 'wide')}</section>`
+    ${btn('reconnect', 'Připojit', 'main wide')}${btn('forget', 'Vybrat jinou láhev', 'wide')}</section>`
   const list = Object.values(found).sort((a, b) => b.rssi - a.rssi)
   return `<section><h2>Výběr láhve</h2><p class="dim">Mějte láhev u telefonu. Když se připojení nedaří, ukončete aplikaci LARQ. Láhev se nepáruje a PIN nemá: když o něj telefon žádá, okno zrušte.</p>
     ${btn('scan', scanning ? 'Hledání…' : 'Hledat láhev', 'main wide', '', scanning)}
@@ -744,20 +758,24 @@ function draw() {
     ['kal', 'Kalibrace', '<path d="M8 3h8v18H8zM8 7h3M8 11h4M8 15h3"/>'], ['dia', 'Nastavení', '<path d="M4 8h9M19 8h1M4 16h1M11 16h9"/><circle cx="16" cy="8" r="2.500"/><circle cx="8" cy="16" r="2.500"/>']]
     .map(([t, n, d]) => `<button data-a="tab" data-v="${t}" aria-current="${t === tab}"><span><svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg></span>${n}</button>`).join('')
 }
-if (BG) S.bottle ? A.connect(S.bottle.addr) : finish(false)
+if (BG) {
+  if (S.bottle) { A.waitFor(S.bottle.addr, S.bottle.name || ''); setTimeout(() => { if (state !== 'on') finish(false) }, 45000) }
+  else finish(false)
+}
 else {
   draw()
   if (A) A.schedule(S.phone.sync)
-  if (S.bottle && A) act.reconnect()
+  if (S.bottle && A) reconnect()
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
+      if (waiting && A) return A.disconnect() // hledání by zbytečně vybíjelo telefon
       // Skrytá aplikace láhev uvolní, data potom mění jen načtení na pozadí.
       if (S.phone.sync && A && !applying && !testing() && !draft && !(scan && !scan.done)) { if (scanning) A.stopScan(); if (state !== 'off') A.disconnect() }
       return
     }
     if (state === 'off') load()
     draw()
-    if (S.bottle && A && state === 'off' && !scanning) act.reconnect()
+    if (S.bottle && A && state === 'off' && !scanning) reconnect()
   })
 }
 </script>

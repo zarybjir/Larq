@@ -84,6 +84,7 @@ Vstup: vzdálenost hladiny v mm z historie láhve přes Bluetooth, protokol v PR
 - 28. 12. 2026: do zálohy telefonu jde jen `data.json`, ne záznam komunikace.
 - 28. 12. 2026: plán rozděluje denní cíl rovnoměrně na dobu mimo noční klid. Úrovně láhev nezná, přepisuje je telefon při načtení, a jen když se úroveň změní.
 - 28. 12. 2026: widget ukazuje poslední načtené hodnoty s časem měření, sám se k láhvi nepřipojuje.
+- 28. 12. 2026: uložená láhev se hledá podle názvu, ne podle adresy. Výpadek spojení otevřená aplikace obnoví sama.
 - 28. 12. 2026: animace a kroužení nejsou, láhev pro ně nemá zprávu.
 - 28. 12. 2026: firmware se dál neaktualizuje. Soubor vydává jen server výrobce pro přihlášený účet, volat ho jménem aplikace LARQ se nebude.
 - 28. 12. 2026: do láhve se zapisuje, až když uživatel nastavení uloží. Do té doby se jen čte.

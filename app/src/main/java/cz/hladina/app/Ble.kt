@@ -13,6 +13,7 @@ import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanResult
 import android.bluetooth.le.ScanSettings
 import android.content.Context
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import org.json.JSONArray
@@ -20,8 +21,8 @@ import org.json.JSONObject
 import java.util.UUID
 
 /**
- * Spojení s láhví. Čte, přihlašuje odběr oznámení a posílá jen dotazy na data (viz [ask]).
- * Nastavení láhve nemění a služby pro nahrání firmwaru úplně vynechává.
+ * Spojení s láhví. Čte, přihlašuje odběr oznámení a posílá jen povolené zprávy (viz [ask]):
+ * dotazy na data, nastavení připomínek a nočního klidu, hodiny, úsporný režim a spuštění čištění. Služby pro nahrání firmwaru úplně vynechává.
  * Všechen stav se mění jen na hlavním vlákně.
  */
 @SuppressLint("MissingPermission")
@@ -77,10 +78,16 @@ class Ble(private val ctx: Context, private val emit: (JSONObject) -> Unit) {
         ev("scan", "on" to false)
     }
 
-    fun connect(address: String) {
+    val connected get() = gatt != null
+
+    /** direct = bez předchozího hledání, telefon tedy nezná typ adresy. Nordic používá náhodnou stálou, ta začíná bity 11. */
+    fun connect(address: String, direct: Boolean = false) {
         stopScan()
         close()
-        val device = runCatching { adapter?.getRemoteDevice(address) }.getOrNull()
+        val device = runCatching {
+            if (direct && Build.VERSION.SDK_INT >= 33 && address.first() in "CDEF") adapter?.getRemoteLeDevice(address, BluetoothDevice.ADDRESS_TYPE_RANDOM)
+            else adapter?.getRemoteDevice(address)
+        }.getOrNull()
             ?: return ev("state", "s" to "off", "error" to "Láhev se nepodařilo otevřít.")
         ev("state", "s" to "connecting")
         adverts[address]?.values?.forEach(emit)
@@ -115,11 +122,11 @@ class Ble(private val ctx: Context, private val emit: (JSONObject) -> Unit) {
     }
     private fun done() { main.removeCallbacks(timeout); current = null; pump() }
 
-    /** Pošle dotaz. Projde jen čtecí zpráva RequestGetCap…, žádné nastavení ani povel. */
+    /** Pošle zprávu, pokud je na seznamu [ALLOWED]. Žádné jiné nastavení ani povel neprojde. */
     fun ask(hex: String) {
         val g = gatt ?: return
         val bytes = hex.chunked(2).map { it.toInt(16).toByte() }.toByteArray()
-        if (!ready || !isQuestion(bytes)) return ev("err", "op" to "ask", "error" to "dotaz neodeslán")
+        if (!ready || !isAllowed(bytes)) return ev("err", "op" to "ask", "error" to "dotaz neodeslán")
         val c = g.getService(SERVICE)?.getCharacteristic(REQUEST) ?: return ev("err", "op" to "ask", "error" to "láhev nemá datovou službu")
         ev("ask", "hex" to hex)
         add("ask") {
@@ -234,13 +241,16 @@ class Ble(private val ctx: Context, private val emit: (JSONObject) -> Unit) {
         private val LABEL: UUID = UUID.fromString("00002901-0000-1000-8000-00805f9b34fb")
         private val SERVICE: UUID = UUID.fromString("6e400001-b5a3-f393-e0a9-e50e24dcca9e")
         private val REQUEST: UUID = UUID.fromString("6e400002-b5a3-f393-e0a9-e50e24dcca9e")
-        private val QUESTIONS = listOf("TofLog", "TofState", "TimeSettings").map { "type.googleapis.com/RequestGetCap$it" }
+        private val ALLOWED = listOf("GetCapTofLog", "GetCapTofState", "GetCapTimeSettings",
+            "GetCapHydroReminderSettings", "SetCapHydroReminderSettings", "GetCapDoNotDisturbSettings", "SetCapDoNotDisturbSettings",
+            "GetCapUiState", "SetCapTimeSettings", "SetCapPowerSavingMode", "SetCapUvActivate")
+            .map { "type.googleapis.com/Request$it" }
 
         /** CapBleRequest: 0d + 4 bajty čísla, 12 + délka, 0a + délka názvu, název. Název musí být přesně jeden z povolených. */
-        fun isQuestion(b: ByteArray): Boolean {
+        fun isAllowed(b: ByteArray): Boolean {
             if (b.size < 9 || b[0].toInt() != 0x0d || b[5].toInt() != 0x12 || b[6].toInt() != b.size - 7 || b[7].toInt() != 0x0a) return false
             val end = 9 + b[8]
-            return end in 9..b.size && String(b, 9, end - 9, Charsets.US_ASCII) in QUESTIONS
+            return end in 9..b.size && String(b, 9, end - 9, Charsets.US_ASCII) in ALLOWED
         }
         private const val READY = "ready"
         private fun ByteArray.hex() = joinToString("") { "%02x".format(it) }

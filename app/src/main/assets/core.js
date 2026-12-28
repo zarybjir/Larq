@@ -70,11 +70,169 @@ const Core = (() => {
   const sub = (field, body) => [field * 8 + 2, ...vi(body.length), ...body]
   const text = s => [...s].map(c => c.charCodeAt(0))
 
-  /** Dotaz na láhev jako hex. what: 'TofLog' (měření po čase from v sekundách), 'TofState' (změřit teď), 'TimeSettings' (hodiny). */
+  const envelope = (id, name, body) => {
+    const any = [...sub(1, text(URL + name)), ...(body.length ? sub(2, body) : [])]
+    return [13, ...u32(id), ...sub(2, any)].map(x => x.toString(16).padStart(2, '0')).join('')
+  }
+
+  /**
+   * Dotaz na láhev jako hex. what: 'TofLog' (měření po čase from v sekundách), 'TofState' (změřit teď),
+   * 'TimeSettings' (hodiny), 'HydroReminderSettings' (připomínky), 'DoNotDisturbSettings' (nerušit),
+   * 'UiState' (co láhev právě dělá).
+   */
   function request(id, what, from = 0) {
     const body = what === 'TofLog' ? sub(1, [...(from ? [8, ...vi(from)] : []), 21, ...u32(LOG_LIMIT)]) : []
-    const any = [...sub(1, text(`${URL}RequestGetCap${what}`)), ...(body.length ? sub(2, body) : [])]
-    return [13, ...u32(id), ...sub(2, any)].map(x => x.toString(16).padStart(2, '0')).join('')
+    return envelope(id, `RequestGetCap${what}`, body)
+  }
+
+  /**
+   * Zápis. what: 'HydroReminderSettings' nebo 'DoNotDisturbSettings' (s = všechna pole nastavení),
+   * 'TimeSettings' ({ms}), 'UvActivate' ({mode}: 1 běžné, 2 důkladné, 3 zastavit), 'PowerSavingMode' ({mode}: 1 vypnout).
+   */
+  function command(id, what, s) {
+    if (what === 'TimeSettings') return envelope(id, 'RequestSetCapTimeSettings', sub(1, [8, ...vi(s.ms)]))
+    if (what === 'UvActivate' && [1, 2, 3].includes(s.mode) || what === 'PowerSavingMode' && s.mode === 1) return envelope(id, `RequestSetCap${what}`, [8, s.mode])
+    const e = (n, v) => v ? [n * 8, ...vi(v)] : [], x = (n, v) => v ? [n * 8 + 5, ...u32(v)] : []
+    const f = (n, v) => v ? [n * 8 + 5, ...new Uint8Array(Float32Array.of(v).buffer)] : []
+    const all = [...e(1, s.state), ...x(2, s.start), ...x(3, s.stop)]
+    if (what === 'HydroReminderSettings') all.push(...x(4, s.interval), ...sub(5, s.color.flatMap((v, i) => f(i + 1, v))))
+    else if (what === 'DoNotDisturbSettings') all.push(...x(4, s.snooze))
+    else throw new Error('neznámé nastavení')
+    return envelope(id, `RequestSetCap${what}`, sub(1, all))
+  }
+
+  // ---- druhy nápojů ----
+  /** Podíl, který se počítá do denního cíle. Nealkoholické nápoje se počítají celé, alkohol vůbec. */
+  const KINDS = { voda: ['Voda', 1], caj: ['Čaj', 1], kava: ['Káva', 1], mleko: ['Mléko', 1], dzus: ['Džus', 1], limo: ['Limonáda', 1], alkohol: ['Alkohol', 0] }
+  const counted = x => x.ml * (KINDS[x.kind] || KINDS.voda)[1]
+  const total = (log, date) => log.filter(x => new Date(x.ts).toDateString() === new Date(date).toDateString()).reduce((a, x) => a + counted(x), 0)
+
+  // ---- oznámení v telefonu ----
+  /** Čas dne v sekundách mezi from a to, i přes půlnoc. */
+  const inside = (sec, from, to) => from <= to ? sec >= from && sec < to : sec >= from || sec < to
+
+  /**
+   * Oznámení, která se mají teď ukázat. S = uložená data, now = Date,
+   * at = {battery (% nebo null), from, to (noční klid, s), synced (láhev odpověděla)}.
+   * Vrací {list: [{id, title, text, quiet}], sent}, sent patří zpátky do S.sent.
+   * Při blikání podle plánu má každá úroveň vlastní připomínku: note (min, 0 = žádná) a loud (se zvukem).
+   */
+  function notices(S, now, at) {
+    const list = [], sent = { ...S.sent }, t = +now, sec = now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds()
+    if (at.battery !== null && at.battery > 30) sent.battery = 0
+    if (inside(sec, at.from, at.to)) return { list, sent }
+    const sum = total(S.log, now), wake = t - ((sec - at.to + DAY) % DAY) * 1000
+    const last = Math.max(0, ...S.log.filter(x => x.ts <= t).map(x => x.ts))
+    // Odpočet začíná posledním pitím, poslední připomínkou nebo koncem noci. Minuta rezervy pokrývá nepřesné spouštění.
+    const since = Math.max(wake, sent.drink || 0, last)
+    let every = S.phone.remind, worse = false, loud = true, missing = ''
+    if (S.cfg && S.cfg.remind && S.cfg.plan) {
+      const late = planned(S.goal, now, at.from, at.to) - sum, i = level(S.cfg.levels, late), l = S.cfg.levels[i]
+      every = l.note || 0
+      loud = !!l.loud
+      if (i) missing = ` Do plánu chybí ${Math.round(late)} ml.`
+      // Horší úroveň se ohlásí hned, jen ne těsně po napití.
+      worse = every > 0 && i > (sent.level || 0) && t - last >= 15 * 60000
+      if (worse || !every || i <= (sent.level || 0)) sent.level = i
+    }
+    if (every && sum < S.goal && (worse || t - since >= every * 60000 - 60000)) {
+      sent.drink = t
+      list.push({ id: 1, title: 'Čas se napít', text: `Dnes ${Math.round(sum)} z ${S.goal} ml.${missing}` + (at.synced ? '' : ' Láhev nebyla v dosahu, údaj nemusí být úplný.'), quiet: !loud })
+    }
+    if (S.phone.care && at.battery !== null && at.battery <= 15 && !sent.battery) {
+      sent.battery = 1
+      list.push({ id: 2, title: 'Slabá baterie láhve', text: `Zbývá ${at.battery} %.` })
+    }
+    const f = S.phone.care && S.filter && filterUse(S.filter, S.log, t), key = f && `${S.filter.from}:${f.state}`
+    if (f && f.state !== 'ok' && sent.filter !== key) {
+      sent.filter = key
+      list.push({ id: 3, title: 'Filtr láhve', text: f.state === 'soon' ? 'Brzy bude potřeba výměna.' : 'Filtr je na konci životnosti.' })
+    }
+    return { list, sent }
+  }
+
+  // ---- záloha ----
+  const backup = (S, now) => JSON.stringify({ hladina: 1, at: +now, data: S })
+  /** Záloha → {at, data}, nebo null. Přebírá jen známá pole ve správném tvaru, soubor mohl kdokoli upravit. */
+  function restore(json) {
+    let b
+    try { b = JSON.parse(json) } catch (e) { return null }
+    if (!b || b.hladina !== 1 || !b.data || typeof b.data !== 'object') return null
+    const d = b.data, n = (v, lo, hi, def) => typeof v === 'number' && v >= lo && v <= hi ? v : def, arr = v => Array.isArray(v) ? v : []
+    const T = 4e12, points = arr(d.cal && d.cal.points).filter(p => p && n(p.ml, 0, 3000, null) !== null && n(p.raw, 1, 2000, null) !== null).map(p => ({ ml: p.ml, raw: p.raw }))
+    const c = d.cfg, color = c && Array.isArray(c.color) && c.color.length === 3 ? c.color.map(v => n(v, 0, 1, 0)) : null
+    const levels = arr(c && c.levels).filter(l => l && Array.isArray(l.color) && l.color.length === 3).slice(0, 5).map((l, i) => ({ behind: i ? n(l.behind, 1, 5000, i * 200) : 0,
+      color: l.color.map(v => n(v, 0, 1, 0)), bright: n(l.bright, 0.1, 1, 1), every: n(l.every, 0, 1440, 60), note: n(l.note, 0, 1440, 0), loud: !!l.loud })).sort((a, b) => a.behind - b.behind)
+    const p = d.phone || {}, f = d.filter, data = {
+      bottle: d.bottle && /^([0-9A-F]{2}:){5}[0-9A-F]{2}$/.test(d.bottle.addr) ? { addr: d.bottle.addr, name: String(d.bottle.name || '').slice(0, 60) } : null,
+      capacity: n(d.capacity, 200, 3000, 680), goal: n(d.goal, 500, 6000, 2000), minDrink: n(d.minDrink, 10, 200, 30),
+      cal: d.cal && d.cal.key === 'mm' && points.length >= 3 ? { key: 'mm', points, curve: curve(points), error: error(points), at: n(d.cal.at, 0, T, 0) } : null,
+      level: n(d.level, 0, 3000, null), levelAt: n(d.levelAt, 0, T, 0), cursor: n(d.cursor, 0, T / 1000, null),
+      log: arr(d.log).filter(x => x && n(x.ts, 1, T, 0) && n(x.ml, 1, 3000, 0)).map(x => ({ ts: x.ts, ml: x.ml, ...(x.hand ? { hand: 1 } : {}), ...(Object.hasOwn(KINDS, x.kind) ? { kind: x.kind } : {}) })),
+      cfg: c && typeof c === 'object' ? { remind: !!c.remind, every: n(c.every, 1, 1440, 60), mode: c.mode === 1 ? 1 : 2, color, night: ['off', 'auto', 'on'].includes(c.night) ? c.night : 'off', from: n(c.from, 0, DAY - 1, 79200), to: n(c.to, 0, DAY - 1, 25200),
+        ...(levels.length ? { plan: !!c.plan, levels, ...(c.plain ? { plain: true } : {}) } : {}) } : null,
+      filter: f && Object.hasOwn(FILTERS, f.type) && n(f.from, 1, T, 0) ? { type: f.type, from: f.from } : null,
+      phone: { sync: n(p.sync, 0, 1440, 0), remind: n(p.remind, 0, 1440, 0), care: !!p.care },
+    }
+    return { at: n(b.at, 0, T, 0), data }
+  }
+
+  // ---- filtr ----
+  /** Výdrž podle výrobce: Essential 94 l, Advanced 151 l, oba nejvýš 2 měsíce. */
+  const FILTERS = { essential: 94000, advanced: 151000 }
+  /** Opotřebení filtru z pití od výměny. Ručně zapsané pití (hand) z láhve nebylo. */
+  function filterUse(filter, log, now) {
+    const ml = log.filter(x => x.ts >= filter.from && !x.hand).reduce((a, x) => a + x.ml, 0), days = Math.max(0, Math.floor((now - filter.from) / 864e5))
+    const used = Math.max(ml / FILTERS[filter.type], days / 60)
+    return { ml, days, limit: FILTERS[filter.type], used, state: used >= 1 ? 'replace' : used >= 0.9 ? 'soon' : 'ok' }
+  }
+
+  // ---- nastavení láhve ----
+  const DAY = 86400
+  /** Místní čas dne v sekundách → čas dne v láhvi (UTC, 1 až 86400). shift = o kolik s je telefon před láhví. */
+  const toBottle = (sec, tz, shift = 0) => ((sec - tz - shift) % DAY + DAY) % DAY || DAY
+  const toLocal = (sec, tz, shift = 0) => ((sec + tz + shift) % DAY + DAY) % DAY
+
+  /**
+   * Přání uživatele → nastavení láhve. Pole, která přání neřeší (průhlednost barvy, odklad), zůstanou z now.
+   * cfg = {remind, every (min), mode (1 pevný, 2 přizpůsobený), color [r, g, b] nebo null (neměnit), night ('off', 'auto', 'on'), from, to (s, místní čas)}
+   */
+  function wanted(cfg, now, tz, shift = 0) {
+    const from = toBottle(cfg.from, tz, shift), to = toBottle(cfg.to, tz, shift), night = cfg.night === 'auto'
+    return {
+      // Připomínky běží jen mimo noc. Bez nočního klidu celý den.
+      rem: { state: cfg.remind ? cfg.mode : 0, start: night ? to : 1, stop: night ? from : DAY, interval: cfg.every * 60, color: cfg.color ? [...cfg.color, now.rem.color[3] || 1] : now.rem.color },
+      dnd: { state: { off: 0, on: 1, auto: 2 }[cfg.night], start: night ? from : now.dnd.start, stop: night ? to : now.dnd.stop, snooze: now.dnd.snooze },
+    }
+  }
+
+  // ---- plán a úrovně blikání ----
+  /** Kolik ml má být v tuto chvíli vypito: rovnoměrně od konce do začátku nočního klidu. */
+  function planned(goal, now, from, to) {
+    const sec = now.getHours() * 3600 + now.getMinutes() * 60 + now.getSeconds(), long = (from - to + DAY) % DAY || DAY
+    return sec < to ? 0 : goal * Math.min(1, (sec - to) / long)
+  }
+  /** Pořadí úrovně pro skluz v ml. Úrovně jsou seřazené, první platí vždy. */
+  const level = (levels, behind) => levels.reduce((best, l, i) => i && behind >= l.behind ? i : best, 0)
+  /** Přání s úrovněmi → přání s jednou barvou a intervalem pro daný skluz. Láhev sama úrovně nezná. */
+  function effective(cfg, behind) {
+    if (!cfg.remind || !cfg.plan) return cfg
+    const l = cfg.levels[level(cfg.levels, behind)]
+    return { ...cfg, remind: l.every > 0, every: l.every || cfg.every, mode: 1, color: cfg.plain ? null : l.color.map(v => v * l.bright) }
+  }
+
+  /** Nastavení láhve → přání, pro první zobrazení. */
+  function current({ rem, dnd }, tz, shift = 0) {
+    const min = s => Math.round(s / 60) * 60 % DAY, dark = !rem.color[0] && !rem.color[1] && !rem.color[2]
+    return { remind: rem.state !== 0, every: Math.round(rem.interval / 60) || 60, mode: rem.state === 1 ? 1 : 2, color: dark ? [1, 1, 1] : rem.color.slice(0, 3),
+      night: ['off', 'on', 'auto'][dnd.state] || 'off', from: dnd.start ? min(toLocal(dnd.start, tz, shift)) : 22 * 3600, to: dnd.stop ? min(toLocal(dnd.stop, tz, shift)) : 7 * 3600 }
+  }
+
+  /** Stejné nastavení? Časy s tolerancí minuty (posun hodin), barva s tolerancí zaokrouhlení. */
+  function same(a, b) {
+    const time = (x, y) => { const d = Math.abs(x - y); return Math.min(d, DAY - d) <= 60 }
+    return a.state === b.state && time(a.start, b.start) && time(a.stop, b.stop) && (a.interval || 0) === (b.interval || 0) &&
+      (a.snooze || 0) === (b.snooze || 0) && (a.color || []).every((v, i) => Math.abs(v - b.color[i]) < 0.01)
   }
 
   /** Odpověď láhve: {id, code, what, items | mm, kcps | ms}. Bez těla (třeba prázdná historie) je what null. */
@@ -94,6 +252,12 @@ const Core = (() => {
       return { ts: get(f, 1), trigger: get(f, 2), mm: get(f, 3), kcps: get(f, 4) }
     })
     if (out.what === 'TofState') { const f = inner(body, 1); out.mm = get(f, 1); out.kcps = get(f, 2) }
+    if (out.what === 'HydroReminderSettings') {
+      const f = inner(body, 1), c = inner(f, 5), float = n => new Float32Array(Uint32Array.of(get(c, n)).buffer)[0]
+      out.set = { state: get(f, 1), start: get(f, 2), stop: get(f, 3), interval: get(f, 4), color: [1, 2, 3, 4].map(float) }
+    }
+    if (out.what === 'DoNotDisturbSettings') { const f = inner(body, 1); out.set = { state: get(f, 1), start: get(f, 2), stop: get(f, 3), snooze: get(f, 4) } }
+    if (out.what === 'UiState') { out.ui = get(body, 1); out.saving = get(body, 2) === 0 }
     if (out.what === 'TimeSettings') out.ms = get(inner(body, 1), 1)
     return out
   }
@@ -245,6 +409,6 @@ const Core = (() => {
     return [0, capacity, ...[1, 2, 3, 4, 5].map(i => capacity - i * s)].filter((v, i) => i < 2 || v > s / 2)
   }
 
-  return { LOG_LIMIT, bytes, median, fields, proto, request, response, signals, drifts, rank, curve, toMl, plausible, error, settle, step, plan }
+  return { LOG_LIMIT, bytes, median, fields, proto, request, command, response, toBottle, toLocal, wanted, current, same, planned, level, effective, KINDS, counted, total, inside, notices, backup, restore, FILTERS, filterUse, signals, drifts, rank, curve, toMl, plausible, error, settle, step, plan }
 })()
 if (typeof module !== 'undefined') module.exports = Core

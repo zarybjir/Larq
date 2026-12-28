@@ -21,6 +21,9 @@ import kotlin.concurrent.thread
 
 private const val ASK_BLUETOOTH = 1
 private const val SAVE_REPORT = 2
+private const val SAVE_DATA = 3
+private const val OPEN_DATA = 4
+private const val ASK_NOTICES = 5
 
 class MainActivity : Activity() {
     private lateinit var ui: WebView
@@ -28,10 +31,11 @@ class MainActivity : Activity() {
     private lateinit var record: Record
     private var report = ""
     private var withLarq = false
+    private var visible = false
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
-        record = Record(filesDir)
+        record = Record.of(this)
         record.add(JSONObject().put("t", "start").put("verze", BuildConfig.VERSION_NAME).put("android", Build.VERSION.SDK_INT).put("telefon", Build.MODEL))
         ble = Ble(this) { record.add(it); send(it) }
         ui = WebView(this).apply {
@@ -40,15 +44,29 @@ class MainActivity : Activity() {
             webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true
             }
-            addJavascriptInterface(Bridge(), "Android")
+            addJavascriptInterface(Screen(), "Android")
             loadUrl("file:///android_asset/index.html")
         }
         setContentView(ui)
         Updater.listener = { say(it) }
+        open = this
+    }
+
+    override fun onStart() {
+        super.onStart()
+        visible = true
+        SyncJob.stop()
+        Notices.clear(this)
+    }
+
+    override fun onStop() {
+        visible = false
+        super.onStop()
     }
 
     override fun onDestroy() {
         Updater.listener = null
+        if (open === this) open = null
         ble.stopScan()
         ble.close()
         super.onDestroy()
@@ -72,6 +90,7 @@ class MainActivity : Activity() {
     }
 
     override fun onRequestPermissionsResult(code: Int, names: Array<String>, results: IntArray) {
+        if (code == ASK_NOTICES) return send(JSONObject().put("t", "notices").put("on", Notices.enabled(this)))
         if (code != ASK_BLUETOOTH) return
         if (results.isNotEmpty() && results.all { it == PackageManager.PERMISSION_GRANTED }) ble.startScan()
         else say("Bez oprávnění Zařízení v okolí nelze láhev najít.")
@@ -80,7 +99,18 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(code: Int, result: Int, data: Intent?) {
         val uri = data?.data
-        if (code == SAVE_REPORT && result == RESULT_OK && uri != null) thread { writeReport(uri) }
+        if (result != RESULT_OK || uri == null) return
+        when (code) {
+            SAVE_REPORT -> thread { writeReport(uri) }
+            SAVE_DATA -> thread {
+                say(runCatching { contentResolver.openOutputStream(uri, "wt")!!.use { it.write(report.toByteArray()) } }
+                    .fold({ "Záloha uložena." }, { "Uložení se nezdařilo: ${it.message}" }))
+            }
+            OPEN_DATA -> thread {
+                val text = runCatching { contentResolver.openInputStream(uri)!!.use { it.readBytes() }.toString(Charsets.UTF_8) }.getOrDefault("")
+                send(JSONObject().put("t", "restore").put("text", text))
+            }
+        }
     }
 
     private fun larqApks(): List<String> {
@@ -124,16 +154,10 @@ class MainActivity : Activity() {
     private fun isCode(name: String) = name.matches(Regex("classes\\d*\\.dex")) || name.endsWith(".proto") ||
         name.endsWith("index.android.bundle") || name.endsWith("arm64-v8a/libapp.so")
 
-    inner class Bridge {
+    inner class Screen : Bridge(this, ble, record) {
         @JavascriptInterface fun scan() = runOnUiThread { this@MainActivity.scan() }
         @JavascriptInterface fun stopScan() = runOnUiThread { ble.stopScan() }
-        @JavascriptInterface fun connect(address: String) = runOnUiThread { ble.connect(address) }
-        @JavascriptInterface fun disconnect() = runOnUiThread { ble.disconnect() }
-        @JavascriptInterface fun ask(hex: String) = runOnUiThread { ble.ask(hex) }
-        /** Značka do záznamu: co se s láhví právě děje. */
-        @JavascriptInterface fun mark(text: String) = runOnUiThread { record.add(JSONObject().put("t", "mark").put("text", text)) }
         @JavascriptInterface fun update() = Updater.run(this@MainActivity)
-        @JavascriptInterface fun version(): String = BuildConfig.VERSION_NAME
         @JavascriptInterface fun save(text: String, larq: Boolean) = runOnUiThread {
             report = text
             withLarq = larq
@@ -141,5 +165,26 @@ class MainActivity : Activity() {
             startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                 .setType("application/zip").putExtra(Intent.EXTRA_TITLE, "hladina-diagnostika.zip"), SAVE_REPORT)
         }
+        @Suppress("DEPRECATION")
+        @JavascriptInterface fun saveData(text: String, name: String) = runOnUiThread {
+            report = text
+            startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("application/json").putExtra(Intent.EXTRA_TITLE, name), SAVE_DATA)
+        }
+        @Suppress("DEPRECATION")
+        @JavascriptInterface fun openData() = runOnUiThread {
+            startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), OPEN_DATA)
+        }
+        /** Vyžádá povolení oznámení, výsledek přijde jako událost notices. */
+        @JavascriptInterface fun allowNotices() = runOnUiThread {
+            if (Build.VERSION.SDK_INT >= 33 && !Notices.enabled(this@MainActivity)) requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), ASK_NOTICES)
+            else send(JSONObject().put("t", "notices").put("on", Notices.enabled(this@MainActivity)))
+        }
+    }
+
+    companion object {
+        private var open: MainActivity? = null
+        /** Aplikace je vidět nebo drží spojení s láhví. */
+        fun busy() = open?.let { it.visible || it.ble.connected } ?: false
     }
 }

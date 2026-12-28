@@ -1,0 +1,4 @@
+<resources>
+    <color name="screen">#f1f5f7</color>
+    <bool name="light">true</bool>
+</resources>

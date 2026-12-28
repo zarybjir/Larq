@@ -5,38 +5,71 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Hladina</title>
 <style>
-:root{--bg:#eef3f3;--card:#fff;--ink:#0f2a2f;--dim:#52696d;--line:#cfdbdc;--water:#0b6b78;--on:#fff;--soft:#d8ecee;--bad:#a1341f;color-scheme:light}
-@media(prefers-color-scheme:dark){:root{--bg:#0c1719;--card:#14252a;--ink:#e3eff0;--dim:#93abaf;--line:#29414a;--water:#5cc3cf;--on:#06262b;--soft:#1a3a41;--bad:#f0917c;color-scheme:dark}}
-*{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,sans-serif;padding:16px 16px 96px}
-h1{font-size:20px;margin:0}h2{font-size:17px;margin:0 0 8px}p{margin:0 0 12px}
+:root{--bg:#f1f5f7;--card:#fff;--well:#edf2f5;--ink:#0c1e27;--dim:#566973;--line:#dfe7eb;--water:#0a759c;--deep:#075775;--on:#fff;--soft:#dcedf4;--bad:#b3341f;--good:#1b9a6c;--lift:0 1px 2px #0c1e270a,0 8px 24px -12px #0c1e271f;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#081117;--card:#101d25;--well:#1a2a34;--ink:#eaf3f7;--dim:#93a8b3;--line:#22343f;--water:#5ac8ea;--deep:#2492b8;--on:#04222e;--soft:#17323f;--bad:#ff9a85;--good:#4ed3a0;--lift:none;color-scheme:dark}}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,sans-serif;padding:12px 16px 108px}
+h1{font-size:22px;font-weight:700;letter-spacing:-.02em;margin:0}h2{font-size:18px;font-weight:650;letter-spacing:-.01em;margin:0 0 12px}h3{font-size:16px;font-weight:600;margin:0}p{margin:0 0 12px}
 .dim{color:var(--dim);font-size:14px}.bad{color:var(--bad)}
-header{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:16px;min-height:44px}
-section{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:12px}
-button{font:inherit;font-weight:600;min-height:48px;padding:0 18px;border-radius:12px;border:1px solid var(--line);background:none;color:var(--ink)}
-button.main{background:var(--water);border-color:var(--water);color:var(--on)}
-button:disabled{opacity:.45}.wide{width:100%;margin-top:8px}
-.row{display:flex;gap:8px;align-items:center;justify-content:space-between}
-nav{position:fixed;inset:auto 0 0;display:flex;background:var(--card);border-top:1px solid var(--line)}
-nav button{flex:1;border:0;border-radius:0;min-height:60px;color:var(--dim);padding:0 4px}
-nav button[aria-current=true]{color:var(--water);box-shadow:inset 0 3px var(--water)}
-.today{display:flex;gap:24px;align-items:center}
-.today svg{width:104px;flex:none}
-.big{font-size:44px;font-weight:700;line-height:1;font-variant-numeric:tabular-nums;letter-spacing:-.02em}
-ul{list-style:none;margin:0;padding:0}li{display:flex;align-items:center;gap:12px;border-top:1px solid var(--line);min-height:48px}li:first-child{border-top:0}
-li .g{flex:1;min-width:0;overflow-wrap:anywhere}li button{min-height:44px;border:0;color:var(--dim);padding:0 8px}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px;min-height:48px}
+#conn{display:flex;align-items:center;gap:8px;padding:7px 14px;border-radius:99px;background:var(--card);box-shadow:var(--lift);font-size:13px;font-weight:550}
+#conn::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--dim);opacity:.5}
+#conn.on::before{background:var(--good);opacity:1;box-shadow:0 0 8px var(--good)}
+section{background:var(--card);border-radius:24px;padding:20px;margin-bottom:14px;box-shadow:var(--lift)}
+section>:last-child{margin-bottom:0}
+button{font:inherit;font-weight:600;min-height:48px;padding:0 18px;border-radius:16px;border:0;background:var(--well);color:var(--ink);transition:transform .12s,background .2s}
+button:active{transform:scale(.97)}
+button.main{background:var(--water);color:var(--on)}
+button:disabled{opacity:.45}.wide{width:100%;margin-top:10px}
+.row{display:flex;gap:10px;align-items:center;justify-content:space-between}
+nav{position:fixed;inset:auto 0 0;display:flex;background:color-mix(in srgb,var(--card) 92%,transparent);backdrop-filter:blur(16px);padding:8px 8px 10px;border-radius:24px 24px 0 0;box-shadow:0 -8px 32px -16px #0c1e2733;z-index:2}
+nav button{flex:1;font-size:12px;background:none;min-height:56px;color:var(--dim);padding:0;display:grid;justify-items:center;align-content:center;gap:3px}
+nav svg{width:24px;height:24px;padding:0;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+nav span{display:grid;place-items:center;width:60px;height:32px;border-radius:99px;transition:background .2s}
+nav button[aria-current=true]{color:var(--ink)}nav button[aria-current=true] span{background:var(--soft);color:var(--water)}
+.today{display:flex;gap:22px;align-items:center;padding:24px 20px}
+.today>svg{width:96px;flex:none}.today>div{flex:1;min-width:0}.today p{margin:0 0 8px}
+.big{font-size:54px;font-weight:700;line-height:1;font-variant-numeric:proportional-nums;letter-spacing:-.04em;margin-bottom:4px}
+.bar{position:relative;height:8px;border-radius:99px;background:var(--well);flex:1}.bar b{display:block;height:100%;border-radius:99px;background:var(--water);min-width:0}
+.bar i{position:absolute;top:-4px;width:3px;height:16px;border-radius:2px;background:var(--ink);box-shadow:0 0 0 2px var(--card);margin-left:-1px}
+.today .bar{margin:14px 0 12px}
+ul{list-style:none;margin:0;padding:0}li{display:flex;align-items:center;gap:14px;min-height:48px}
+li .g{flex:1;min-width:0;overflow-wrap:anywhere}li time,li .n{font-variant-numeric:tabular-nums}
+li button.x{min-height:44px;width:44px;padding:0;background:none;color:var(--dim);font-size:22px;font-weight:400;margin-right:-10px}
+.week li{min-height:40px}.week .d{width:64px}.week .n{width:72px;text-align:right}
 li.now{font-weight:700}
-label{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:52px}
-input[type=number]{font:inherit;width:104px;min-height:44px;padding:0 10px;text-align:right;border:1px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)}
-input[type=checkbox]{width:24px;height:24px;flex:none;accent-color:var(--water)}
-#toast{position:fixed;inset:auto 16px 76px;background:var(--ink);color:var(--bg);padding:12px 16px;border-radius:12px;display:none}
+label,.line{display:flex;justify-content:space-between;align-items:center;gap:12px;min-height:56px}
+input[type=number],input[type=time],input[type=date],select{font:inherit;font-weight:550;min-height:44px;padding:0 14px;border:0;border-radius:14px;background:var(--well);color:var(--ink)}
+input[type=number]{width:104px;text-align:right}
+select{appearance:none;padding-right:36px;background:var(--well) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8' fill='none' stroke='%237d919b' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M1.5 1.5 6 6l4.5-4.5'/%3E%3C/svg%3E") right 14px center/11px no-repeat}
+input[type=checkbox]{appearance:none;width:52px;height:32px;flex:none;margin:0;border-radius:99px;background:radial-gradient(circle at 16px 50%,var(--card) 11.5px,transparent 12px) var(--line);transition:background .2s}
+input[type=checkbox]:checked{background:radial-gradient(circle at 36px 50%,var(--on) 11.5px,transparent 12px) var(--water)}
+.seg{display:flex;gap:4px;padding:4px;border-radius:16px;background:var(--well);margin:4px 0 12px}
+.seg button{flex:1;min-height:44px;padding:0 4px;border-radius:12px;background:none;color:var(--dim);font-size:14px}
+.seg button[aria-pressed=true]{background:var(--card);color:var(--ink);box-shadow:0 1px 4px #0c1e2726}
+@media(prefers-color-scheme:dark){.seg button[aria-pressed=true]{background:#2f4552}}
+.dots{display:grid;grid-template-columns:repeat(8,1fr);margin:0 0 8px;padding:6px 4px;border-radius:18px;background:var(--well)}
+.dots button{min-height:48px;padding:0;background:none;display:grid;place-items:center}
+.led{--c:#fff;display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--c);box-shadow:0 2px 10px -1px color-mix(in srgb,var(--c) 65%,#0c1e2740);transition:width .15s,height .15s}
+.dots [aria-pressed=true] .led{width:36px;height:36px;box-shadow:0 0 18px 1px color-mix(in srgb,var(--c) 75%,transparent),0 2px 6px #0c1e2726}
+.led svg{width:18px;fill:none;stroke:#0c1e27;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+@media(prefers-color-scheme:light){.level{--well:#e2eaef}}
+.level{border-radius:20px;background:var(--bg);margin-bottom:8px;padding:0 14px}
+.level .head{width:100%;min-height:68px;padding:0 2px;background:none;display:flex;align-items:center;gap:16px;text-align:left}
+.level .head .g{flex:1}.level .head .dim{display:block;font-weight:400}.level .head>svg{width:12px;fill:none;stroke:var(--dim);stroke-width:2;stroke-linecap:round;stroke-linejoin:round;transition:transform .2s}
+.level .head[aria-expanded=true]>svg{transform:rotate(180deg)}
+.level .head .led{width:28px;height:28px}.level .head .led.off{background:var(--line);box-shadow:none}
+.level .body{padding:0 2px 14px}
+.tag{font-size:12px;font-weight:600;padding:3px 9px;border-radius:99px;background:var(--soft);color:var(--water);margin-left:6px;white-space:nowrap}
+.save.dirty{position:sticky;bottom:88px;z-index:1;box-shadow:0 12px 40px -12px #0c1e2766}.save .wide{margin-top:0}
+#toast{position:fixed;inset:auto 16px 92px;background:var(--ink);color:var(--bg);padding:14px 18px;border-radius:18px;box-shadow:0 12px 32px -12px #0c1e2780;display:none;z-index:3}
 code{font-size:12px;overflow-wrap:anywhere}
 :focus-visible{outline:3px solid var(--water);outline-offset:2px}
-#lvl{transition:y .6s}@media(prefers-reduced-motion:reduce){#lvl{transition:none}}
+#lvl{transition:transform .6s}@media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
 <body>
-<header><h1>Hladina</h1><span class="dim" id="conn" role="status"></span></header>
+<header><h1>Hladina</h1><span id="conn" role="status"></span></header>
 <main id="view"></main>
 <nav id="nav"></nav>
 <div id="toast" role="status"></div>
@@ -46,11 +79,23 @@ code{font-size:12px;overflow-wrap:anywhere}
 const $ = id => document.getElementById(id)
 const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`)
 const A = window.Android || null
-const DEF = { bottle: null, capacity: 680, goal: 2000, minDrink: 30, cal: null, level: null, levelAt: 0, log: [], cursor: null }
+const DEF = { bottle: null, capacity: 680, goal: 2000, minDrink: 30, cal: null, level: null, levelAt: 0, log: [], cursor: null, cfg: null, filter: null, fw: null,
+  phone: { sync: 0, remind: 0, care: false }, sent: {}, synced: 0 }
 let S = { ...DEF }
-try { S = { ...DEF, ...JSON.parse(localStorage.hladina || '{}') } } catch (e) {}
-if (S.cal && S.cal.key !== 'mm') S.cal = null // kalibrace z verzí, které protokol neznaly
-const save = () => { try { localStorage.hladina = JSON.stringify(S) } catch (e) { toast('Data se nepodařilo uložit.') } }
+const BG = !!(A && A.background && A.background()) // stránka běží na pozadí bez obrazovky
+/** Data jsou v souboru telefonu, starší verze je měly v localStorage. */
+function load() {
+  for (const read of [() => A && A.load(), () => localStorage.hladina]) {
+    try { const d = JSON.parse(read() || 'null'); if (d) { S = { ...DEF, ...d }; break } } catch (e) {}
+  }
+  if (S.cal && S.cal.key !== 'mm') S.cal = null // kalibrace z verzí, které protokol neznaly
+}
+load()
+function save() {
+  let ok = false
+  try { const d = JSON.stringify(S); if (A) ok = A.store(d); else { localStorage.hladina = d; ok = true } } catch (e) {}
+  if (!ok) toast('Data se nepodařilo uložit.')
+}
 
 let tab = 'dnes', state = 'off', scanning = false, found = {}, auto = false, services = [], last = new Map(), battery = null
 let draft = null          // rozpracovaná kalibrace {steps, i}
@@ -77,6 +122,8 @@ function toast(t) { $('toast').textContent = t; $('toast').style.display = 'bloc
 
 // ---- události z telefonu ----
 window.event_ = e => {
+  if (e.t === 'notices') return noticesAllowed(e.on)
+  if (e.t === 'restore') { restored = Core.restore(e.text); if (!restored) toast('Soubor není záloha aplikace Hladina.'); return draw() }
   if (e.t === 'say') return toast(e.text)
   if (e.t === 'scan') { scanning = e.on; if (e.error) toast(e.error); if (!e.on && auto) { auto = false; if (state === 'off') toast('Láhev není v dosahu.') } return draw() }
   if (e.t === 'found') {
@@ -91,6 +138,7 @@ window.event_ = e => {
       session++
       if (probe) { probe = null; mark('kalibrace přerušeno') }
       if (scan && scan.until) { stopStep(); mark(`krok ${STEPS[scan.i][0]} přerušeno`); toast('Spojení se přerušilo, krok je potřeba opakovat.') }
+      if (state === 'off') finish(false)
     } else sync(++session)
     return draw()
   }
@@ -102,6 +150,7 @@ function value(e) {
   last.set(e.uuid, [e.ts, e.hex])
   if (scan && scan.until) { scan.count++; (scan.keys[e.uuid] ||= new Set()).add(e.hex) }
   if (e.uuid.startsWith('00002a19')) { battery = parseInt(e.hex.slice(0, 2), 16); return head() }
+  if (e.uuid.startsWith('00002a28')) { S.fw = e.hex.match(/../g).map(x => String.fromCharCode(parseInt(x, 16))).join('').replace(/[^\w.-]/g, ''); return save() }
   if (/^00002a..-0000-1000-8000-00805f9b34fb$/.test(e.uuid)) return
   if (!e.uuid.startsWith('6e400003')) return
   const r = Core.response(e.hex)
@@ -114,12 +163,12 @@ let session = 0, offset = 0, askId = 0x40000000   // LARQ čísluje od nuly
 const waits = new Map()
 const sleep = ms => new Promise(r => setTimeout(r, ms))
 /** Vrátí odpověď, nebo null, když nepřijde do 6 s. */
-function ask(what, from) {
+function ask(what, from, set) {
   const id = askId++
   return new Promise(resolve => {
     waits.set(id, resolve)
     setTimeout(() => { if (waits.delete(id)) resolve(null) }, 6000)
-    A.ask(Core.request(id, what, from))
+    A.ask(set ? Core.command(id, what, set) : Core.request(id, what, from))
   })
 }
 const bottleNow = () => Math.floor((Date.now() - offset) / 1000)
@@ -128,21 +177,83 @@ function skipLog() { S.cursor = bottleNow(); S.level = null; save() }
 
 /** Stahuje z láhve historii měření, i z doby bez spojení, a potom čeká na nová. */
 async function sync(mine) {
-  const t = await ask('TimeSettings')
+  ui = null
+  await readClock(mine)
   if (mine !== session) return
-  offset = t && t.ms ? Date.now() - t.ms : 0
   if (S.cursor === null) skipLog()
-  else if (S.cursor > bottleNow() + 60) S.cursor = bottleNow() // hodiny láhve se vrátily zpět
-  let missed = 0
+  else if (S.cursor > bottleNow() + 60) { // hodiny láhve se vrátily zpět, například po vybití
+    await setClock(mine)
+    if (mine !== session) return
+    S.cursor = bottleNow()
+  }
+  let missed = 0, ready = false
   while (mine === session) {
     if (probe) { await sleep(500); continue }
     const n = await pull()
     if (mine !== session) return
     missed = n === null ? missed + 1 : 0
-    if (missed === 3) toast('Láhev na dotazy neodpovídá.')
+    if (missed === 3) { toast('Láhev na dotazy neodpovídá.'); finish(false) }
     if (n !== null && n >= Core.LOG_LIMIT) continue
+    if (n !== null && !ready) { ready = true; S.synced = Date.now(); save(); await prepare(mine); if (mine === session) finish(true) } // až po stažení historie, její časy jsou ve starých hodinách
+    else if (n !== null) await follow()
     await sleep(5000)
   }
+}
+
+async function readClock(mine) {
+  const t = await ask('TimeSettings')
+  if (mine === session) offset = t && t.ms ? Date.now() - t.ms : 0
+}
+/** Láhev nemá vlastní zdroj času, seřizuje ji telefon. */
+async function setClock(mine) {
+  await ask('TimeSettings', 0, { ms: Date.now() })
+  if (mine === session) await readClock(mine)
+}
+/** Jednou za spojení: hodiny, úsporný režim a nastavení, které mohla změnit aplikace LARQ, vybití nebo letní čas. */
+async function prepare(mine) {
+  // Jen dopředu. Po posunu zpět by se v historii míchaly staré a nové záznamy, rozdíl se proto jen přepočítává.
+  if (offset > 5000) await setClock(mine)
+  if (mine !== session) return
+  const s = await ask('UiState')
+  if (mine !== session) return
+  if (s && s.what === 'UiState') { ui = s.ui; if (s.saving) await ask('PowerSavingMode', 0, { mode: 1 }) }
+  if (S.cfg && !applying) { if (await apply(S.cfg) === 'saved') toast('Nastavení láhve obnoveno.') }
+  else if (!applying) device = await readDevice()
+  if (mine !== session) return
+  if (cleaning()) watch(0)
+  if (tab === 'lahev') draw()
+}
+
+// ---- pozadí a oznámení ----
+let finished = false, restored = null, wantNotices = null
+const quiet = (c = shown()) => { return c.night === 'auto' ? { from: c.from, to: c.to } : { from: FALLBACK.from, to: FALLBACK.to } }
+/** Konec načtení na pozadí: případná oznámení, uložení a ukončení stránky. */
+function finish(synced) {
+  if (!BG || finished) return
+  finished = true
+  const n = Core.notices(S, new Date(), { battery, synced, ...quiet() })
+  n.list.forEach(x => A.notify(x.id, x.title, x.text, !!x.quiet))
+  S.sent = n.sent
+  save()
+  A.done()
+}
+function setPhone(k, v) {
+  if ((k === 'remind' || k === 'care') && v) { wantNotices = [k, v]; return A ? A.allowNotices() : noticesAllowed(true) }
+  S.phone = { ...S.phone, [k]: v }
+  if (k === 'sync' && !v) S.phone = { sync: 0, remind: 0, care: false } // oznámení vznikají jen při načtení na pozadí
+  save(); draw()
+  if (A) A.schedule(S.phone.sync)
+}
+/** Oznámení úrovní potřebují povolení a načítání na pozadí. */
+function levelNotes() {
+  if (!S.cfg.remind || !S.cfg.plan || !S.cfg.levels.some(l => l.note)) return
+  if (!S.phone.sync) setPhone('sync', 30)
+  if (A) A.allowNotices()
+}
+function noticesAllowed(on) {
+  if (on && wantNotices) S.phone = { ...S.phone, [wantNotices[0]]: wantNotices[1] }
+  else if (!on) toast('Oznámení nejsou povolená. Povolit je lze v nastavení telefonu.')
+  wantNotices = null; save(); draw()
 }
 
 /** Načte z historie další nová měření. Vrátí jejich počet, nebo null, když láhev neodpoví. */
@@ -170,6 +281,115 @@ function measured(x) {
   S.level = r.level
   if (r.type === 'drink') S.log.push({ ts, ml: r.ml })
   S.log = S.log.filter(y => y.ts > Date.now() - 90 * 864e5).sort((a, b) => a.ts - b.ts)
+}
+
+// ---- čištění ----
+let ui = null             // stav láhve z posledního dotazu
+let watching = 0
+const cleaning = () => ui >= 2 && ui <= 4
+const UI = { 1: 'Láhev hlásí závadu.', 7: 'Baterie je slabá, čištění nemusí začít.', 8: 'Láhev se nabíjí.', 10: 'Čištění zastavila pojistka. Víčko musí být našroubované na láhvi.', 16: 'Láhev je zamčená.' }
+async function clean(mode) {
+  const mine = session, r = await ask('UvActivate', 0, { mode })
+  if (mine !== session) return
+  if (!r || r.code !== 1) return toast(mode === 3 ? 'Láhev zastavení nepotvrdila.' : 'Láhev čištění nespustila.')
+  await watch(mode)
+}
+/** Sleduje stav, dokud čištění běží. mode 0 = začalo bez této aplikace. */
+async function watch(mode) {
+  const mine = session, run = ++watching
+  // Rozběh může chvíli trvat.
+  for (let i = 0, seen = false; run === watching && mine === session; i++) {
+    const s = await ask('UiState')
+    if (run !== watching || mine !== session) return
+    const before = ui
+    if (s && s.what === 'UiState') ui = s.ui
+    seen = seen || cleaning()
+    if (before !== ui && tab === 'lahev') draw()
+    if (!cleaning() && (seen || i >= 3 || ui === 10)) {
+      if (mode === 1 || mode === 2) toast(seen ? 'Čištění skončilo.' : UI[ui] || 'Láhev čištění nezahájila.')
+      return
+    }
+    await sleep(2000)
+  }
+}
+
+// ---- nastavení láhve ----
+/** rgb jde do láhve, hex je jen odstín na displeji. */
+const COLORS = [['Bílá', '#ffffff', 1, 1, 1], ['Modrá', '#3d7dff', 0, 0, 1], ['Tyrkysová', '#2bd4e6', 0, 1, 1], ['Zelená', '#3ddc84', 0, 1, 0], ['Žlutá', '#ffd23f', 1, 1, 0], ['Oranžová', '#ff9138', 1, .4, 0], ['Červená', '#ff5263', 1, 0, 0], ['Fialová', '#a774ff', .6, 0, 1]]
+  .map(([name, hex, ...rgb]) => ({ name, hex, rgb }))
+const EVERY = [30, 60, 90, 120, 180] // stejné volby jako aplikace LARQ
+const OFTEN = [5, 10, 15, 30, 60, 90, 120, 180]
+const LEVELS = [{ behind: 0, color: [0, 0, 1], bright: .5, every: 120, note: 0, loud: false }, { behind: 200, color: [1, 1, 0], bright: .75, every: 60, note: 60, loud: false }, { behind: 500, color: [1, 0, 0], bright: 1, every: 15, note: 30, loud: true }]
+const NOTES = [15, 30, 60, 90, 120, 180]
+/** Nastavení bez oznámení: ta patří telefonu, k jejich uložení není láhev potřeba. */
+const forBottle = c => JSON.stringify({ ...c, levels: (c.levels || []).map(({ note, loud, ...l }) => l) })
+const phoneOnly = () => !!(form && S.cfg && forBottle(form) === forBottle(S.cfg))
+const behind = c => { const now = new Date(), q = quiet(c); return Core.planned(S.goal, now, q.from, q.to) - Core.total(S.log, now) }
+const effective = c => Core.effective(c, behind(c))
+let followed = null       // úroveň, která se naposledy zapisovala
+/** Změní barvu a četnost, když se během spojení změní skluz za plánem. */
+async function follow() {
+  const c = S.cfg
+  if (!c || !c.plan || !c.remind || applying || form) return
+  const now = Core.level(c.levels, behind(c))
+  if (now === followed) return
+  await apply(c)
+  if (tab === 'lahev') draw()
+}
+let device = null         // nastavení přečtené z láhve {rem, dnd}
+let form = null           // rozepsané změny
+let applying = false
+const zone = () => -new Date().getTimezoneOffset() * 60
+const shift = () => Math.abs(offset) > 120000 ? Math.round(offset / 60000) * 60 : 0
+const FALLBACK = { remind: true, every: 60, mode: 2, color: [1, 1, 1], night: 'auto', from: 22 * 3600, to: 7 * 3600 }
+const shown = () => form || S.cfg || (device && Core.current(device, zone(), shift())) || FALLBACK
+const editing = () => form || (form = { ...shown() })
+
+async function readDevice() {
+  const rem = await ask('HydroReminderSettings'), dnd = await ask('DoNotDisturbSettings')
+  return rem && rem.set && dnd && dnd.set ? { rem: rem.set, dnd: dnd.set } : null
+}
+let applied = Promise.resolve()
+const apply = cfg => applied = applied.then(() => write(cfg), () => write(cfg)) // vždy jen jeden zápis najednou
+/** Zapíše jen to, co se liší, a ověří zpětným čtením. Vrací 'same', 'saved' nebo 'failed'. */
+async function write(cfg) {
+  const now = await readDevice()
+  if (!now) return 'failed'
+  device = now
+  followed = cfg.plan ? Core.level(cfg.levels, behind(cfg)) : null
+  const want = Core.wanted(effective(cfg), now, zone(), shift()), ok = d => Core.same(want.rem, d.rem) && Core.same(want.dnd, d.dnd)
+  if (ok(now)) return 'same'
+  if (!Core.same(want.rem, now.rem)) await ask('HydroReminderSettings', 0, want.rem)
+  if (!Core.same(want.dnd, now.dnd)) await ask('DoNotDisturbSettings', 0, want.dnd)
+  const after = await readDevice()
+  if (after) device = after
+  return after && ok(after) ? 'saved' : 'failed'
+}
+async function saveCfg() {
+  const cfg = { ...shown() }
+  if (cfg.night === 'auto' && cfg.from === cfg.to) return toast('Začátek a konec noci se musí lišit.')
+  delete cfg.plain
+  if (cfg.plan) {
+    cfg.levels = [...cfg.levels].sort((a, b) => a.behind - b.behind)
+    if (cfg.levels.some((l, i) => i && l.behind === cfg.levels[i - 1].behind)) return toast('Každá úroveň musí mít jiný skluz.')
+  }
+  if (phoneOnly()) { S.cfg = cfg; form = null; save(); toast('Oznámení jsou uložená.'); levelNotes(); return draw() }
+  applying = true; draw()
+  let result = await apply(cfg), text = 'Nastavení je v láhvi.'
+  // Láhev, která barvu neumí, nesmí zablokovat ostatní nastavení.
+  if (result === 'failed' && (cfg.plan || cfg.color) && device) {
+    const rest = Core.wanted({ ...effective(cfg), color: null }, device, zone(), shift())
+    if (Core.same(rest.rem, device.rem) && Core.same(rest.dnd, device.dnd)) {
+      const old = S.cfg && S.cfg.color
+      if (cfg.plan) cfg.plain = true
+      else cfg.color = old && old.every((v, i) => Math.abs(v - device.rem.color[i]) < 0.01) ? old : null // dřív přijatá barva platí dál
+      result = 'saved'; text = 'Láhev nepřijala barvu, ostatní je uložené.'
+    }
+  }
+  applying = false
+  if (result === 'failed') toast('Láhev nastavení nepotvrdila. Zkuste to znovu.')
+  else { S.cfg = cfg; form = null; save(); toast(text); levelNotes() }
+  draw()
 }
 
 // ---- kalibrace ----
@@ -226,27 +446,65 @@ const left = () => `Měření, zbývá ${Math.max(0, Math.ceil((scan.until - Dat
 
 // ---- akce ----
 const act = {
-  tab: t => { tab = t; draw(); scrollTo(0, 0) },
+  tab: t => { tab = t; if (t === 'lahev' && !applying) form = null; draw(); scrollTo(0, 0) },
   scan: () => { found = {}; auto = false; A ? A.scan() : toast('Mimo telefon není Bluetooth dostupné.') },
   reconnect: () => { auto = true; A && A.scan() },
   pick: a => { S.bottle = { addr: a, name: found[a].name }; save(); A.connect(a) },
   disconnect: () => A.disconnect(),
   forget: () => { if (state !== 'off') A.disconnect(); S.bottle = null; save(); draw() },
-  startCal, measure,
+  startCal, measure, saveCfg, clean: v => clean(+v),
+  newFilter: () => { S.filter.from = Date.now(); save(); draw() },
+  levelColor: v => { const [i, k] = v.split(':'); setLevel(+i, 'color', COLORS[k].rgb) },
+  openLevel: i => { openLevel = openLevel === +i ? null : +i; draw() },
+  seg: v => { const p = v.split('|'); p[0] === 'cfg' ? setCfg(p[1], p[2]) : setLevel(+p[1], p[2], p[2] === 'loud' ? p[3] === 'true' : +p[3]) },
+  addLevel: () => { const c = editing(), l = c.levels.at(-1); c.levels = [...c.levels, { ...l, behind: l.behind + 300 }]; openLevel = c.levels.length - 1; draw() },
+  dropLevel: i => { const c = editing(); c.levels = c.levels.filter((_, k) => k !== +i); openLevel = null; draw() },
+  color: i => { editing().color = COLORS[i].rgb; draw() },
   back: () => { draft.i--; draft.steps[draft.i].auto = null; draw() },
   cancelCal: () => { probe = null; draft = null; skipLog(); draw() },
   del: i => { S.log.splice(+i, 1); save(); draw() },
-  add: () => { const v = +$('addMl').value; if (v > 0 && v <= 3000) { S.log.push({ ts: Date.now(), ml: Math.round(v) }); save(); draw() } else toast('Zadejte objem od 1 do 3000 ml.') },
+  add: () => { const v = +$('addMl').value; if (v > 0 && v <= 3000) { S.log.push({ ts: Date.now(), ml: Math.round(v), hand: 1, ...($('addKind').value === 'voda' ? {} : { kind: $('addKind').value }) }); save(); draw() } else toast('Zadejte objem od 1 do 3000 ml.') },
   startScan: () => { scan = { i: 0, count: 0, keys: {}, skipped: [], until: 0 }; mark('sken začátek'); draw() },
   startStep,
   skipStep: () => { scan.skipped.push(scan.i); mark(`krok ${STEPS[scan.i][0]} vynechán`); nextStep() },
   cancelScan: () => { if (!scan.done) { stopStep(); mark('sken zrušen') } scan = null; draw() },
   update: () => A && A.update(),
+  backup: () => A && A.saveData(Core.backup(S, Date.now()), `hladina-zaloha-${new Date().toISOString().slice(0, 10)}.json`),
+  openBackup: () => A && A.openData(),
+  dropBackup: () => { restored = null; draw() },
+  restore: () => {
+    if (state !== 'off' && A) A.disconnect()
+    S = { ...DEF, ...restored.data }; restored = null; draft = form = null; save()
+    if (A) A.schedule(S.phone.sync)
+    toast('Záloha je obnovená.'); draw()
+  },
   report: () => A && A.save(JSON.stringify({ verze: A.version(), cas: new Date().toISOString(), nazev: S.bottle && S.bottle.name, kapacita: S.capacity,
-    sluzby: services, kalibrace: S.cal, rozpracovano: draft && draft.steps, pozice: S.cursor, posunHodin: offset }), $('larq').checked),
+    sluzby: services, kalibrace: S.cal, rozpracovano: draft && draft.steps, pozice: S.cursor, posunHodin: offset, nastaveni: S.cfg, nastaveniLahve: device, firmware: S.fw, stav: ui }), $('larq').checked),
 }
 document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b && !b.disabled) act[b.dataset.a](b.dataset.v) })
+function setCfg(c, v) {
+  if (c === 'style') { Object.assign(editing(), { remind: v !== 'off', plan: v === 'plan' }, v === 'plan' && !shown().levels ? { levels: LEVELS } : {}); openLevel = null }
+  else if (c === 'from' || c === 'to') { if (v) editing()[c] = secs(v) }
+  else editing()[c] = c === 'night' ? v : +v
+  draw()
+}
+const setLevel = (i, k, v) => { const c = editing(); c.levels = c.levels.map((l, n) => n === i ? { ...l, [k]: v } : l); draw() }
+const secs = t => { const [h, m] = t.split(':'); return h * 3600 + m * 60 }
+const hhmm = s => `${String(Math.floor(s / 3600)).padStart(2, '0')}:${String(Math.floor(s % 3600 / 60)).padStart(2, '0')}`
 document.addEventListener('change', e => {
+  const c = e.target.dataset.cfg
+  if (c) return setCfg(c, e.target.value)
+  const lv = e.target.dataset.level
+  if (lv) {
+    const [i, k] = lv.split(':'), v = +e.target.value
+    if (k === 'behind' && !(v >= 1 && v <= 5000)) { toast('Zadejte skluz od 1 do 5000 ml.'); return draw() }
+    return setLevel(+i, k, v)
+  }
+  const p = e.target.dataset.phone
+  if (p) return setPhone(p, p === 'care' ? e.target.checked : +e.target.value)
+  const f = e.target.dataset.filter
+  if (f === 'type') { S.filter = e.target.value ? { from: Date.now(), ...S.filter, type: e.target.value } : null; save(); return draw() }
+  if (f === 'from') { const t = new Date(e.target.value + 'T00:00').getTime(); if (t > 0 && t <= Date.now()) { S.filter.from = t; save() } else toast('Zadejte dnešní nebo dřívější datum.'); return draw() }
   const k = e.target.dataset.set; if (!k) return
   const v = +e.target.value, lim = { capacity: [200, 3000], goal: [500, 6000], minDrink: [10, 200] }[k]
   if (v >= lim[0] && v <= lim[1]) { S[k] = Math.round(v); save() } else toast(`Povolený rozsah je ${lim[0]} až ${lim[1]} ml.`)
@@ -259,7 +517,8 @@ const btn = (a, text, cls = '', v = '', dis = false) => `<button class="${cls}" 
 const field = (k, text) => `<label>${text}<input type="number" inputmode="numeric" data-set="${k}" value="${S[k]}"></label>`
 
 function head() {
-  $('conn').textContent = state === 'on' ? 'Připojeno' + (battery === null ? '' : `, baterie ${battery} %`) : state === 'connecting' ? 'Připojování…' : scanning ? 'Hledání…' : 'Nepřipojeno'
+  $('conn').className = state === 'on' ? 'on' : ''
+  $('conn').textContent = state === 'on' ? 'Připojeno' + (battery === null ? '' : ` · ${battery} %`) : state === 'connecting' ? 'Připojování…' : scanning ? 'Hledání…' : 'Nepřipojeno'
 }
 function connection() {
   if (state !== 'off') return ''
@@ -271,22 +530,97 @@ function connection() {
     <ul>${list.map(d => `<li><span class="g">${esc(d.name)}</span>${btn('pick', 'Vybrat', '', d.addr)}</li>`).join('')}</ul></section>`
 }
 function bottle(ml) {
-  const f = ml === null ? 0 : Math.min(1, Math.max(0, ml / S.capacity)), y = 158 - 122 * f
-  return `<svg viewBox="0 0 104 166" role="img" aria-label="${ml === null ? 'Hladina není známá' : `V láhvi ${num(ml)} ml`}">
-    <defs><clipPath id="c"><rect x="16" y="32" width="72" height="128" rx="14"/></clipPath></defs>
-    <rect x="32" y="4" width="40" height="22" rx="6" fill="var(--line)"/>
-    <g clip-path="url(#c)"><rect x="16" y="32" width="72" height="128" fill="var(--soft)"/><rect id="lvl" x="16" y="${y}" width="72" height="130" fill="var(--water)"/></g>
-    <rect x="16" y="32" width="72" height="128" rx="14" fill="none" stroke="var(--ink)" stroke-width="3"/></svg>`
+  const f = ml === null ? 0 : Math.min(1, Math.max(0, ml / S.capacity)), y = 160 - 124 * f
+  return `<svg viewBox="8 0 88 166" role="img" aria-label="${ml === null ? 'Hladina není známá' : `V láhvi ${num(ml)} ml`}">
+    <defs><clipPath id="c"><rect x="14" y="30" width="76" height="132" rx="24"/></clipPath>
+      <linearGradient id="w" x1="0" y1="0" x2="0" y2="1"><stop stop-color="var(--water)"/><stop offset="1" stop-color="var(--deep)"/></linearGradient></defs>
+    <rect x="32" y="4" width="40" height="20" rx="8" fill="var(--dim)" opacity=".45"/>
+    <g clip-path="url(#c)"><rect x="14" y="30" width="76" height="132" fill="var(--soft)"/>
+      <g id="lvl" style="transform:translateY(${y}px)"><path d="M14 0Q33 -7 52 0T90 0V140H14Z" fill="url(#w)"/></g>
+      <rect x="22" y="44" width="5" height="76" rx="2.5" fill="#fff" opacity=".28"/></g></svg>`
+}
+/** Přepínač z tlačítek. path = 'cfg|night' nebo 'level|1|bright'. */
+const seg = (path, options, value) => `<div class="seg">${options.map(([v, n]) => `<button data-a="seg" data-v="${path}|${v}" aria-pressed="${v === value}">${n}</button>`).join('')}</div>`
+const TICK = '<svg viewBox="0 0 18 18" aria-hidden="true"><path d="m4.5 9.5 3 3 6-7"/></svg>', DOWN = '<svg viewBox="0 0 12 8" aria-hidden="true"><path d="M1.5 1.5 6 6l4.5-4.5"/></svg>'
+const isColor = (c, x) => !!c && x.rgb.every((v, i) => Math.abs(v - c[i]) < 0.02)
+const dots = (a, prefix, c) => `<div class="line"><span>Barva</span><span class="dim">${(COLORS.find(x => isColor(c, x)) || { name: 'Beze změny' }).name}</span></div>
+  <div class="dots">${COLORS.map((x, k) => `<button data-a="${a}" data-v="${prefix}${k}" aria-label="${x.name}" aria-pressed="${isColor(c, x)}"><span class="led" style="--c:${x.hex}">${isColor(c, x) ? TICK : ''}</span></button>`).join('')}</div>`
+const pick = (k, text, options, value) => `<label>${text}<select data-cfg="${k}">${options.map(([v, n]) => `<option value="${v}"${v === value ? ' selected' : ''}>${n}</option>`).join('')}</select></label>`
+const EACH = m => m === 60 ? 'Každou hodinu' : m % 60 ? `Každých ${m} min` : `Každé ${m / 60} h`
+const every = (k, text, list) => `<label>${text}<select data-phone="${k}">${[0, ...list].map(m => `<option value="${m}"${m === S.phone[k] ? ' selected' : ''}>${m ? `${EACH(m)}` : 'Vypnuto'}</option>`).join('')}</select></label>`
+function settings() {
+  const q = quiet(), byLevel = S.cfg && S.cfg.remind && S.cfg.plan
+  return `<section><h2>Měření</h2>${field('goal', 'Denní cíl (ml)')}${field('minDrink', 'Nejmenší napití (ml)')}<p class="dim">Menší doušky se sčítají, dokud této hodnoty nedosáhnou.</p>
+      ${state === 'on' ? btn('disconnect', 'Odpojit láhev', 'wide') : ''}</section>
+    <section><h2>Na pozadí a oznámení</h2>${every('sync', 'Načítat z láhve', [15, 30, 60])}
+      ${S.phone.sync ? `${byLevel ? '<p>Připomínky pití se řídí úrovněmi v záložce Láhev.</p>' : every('remind', 'Připomenout pití', [60, 90, 120, 180])}<label>Hlásit slabou baterii a filtr<input type="checkbox" data-phone="care"${S.phone.care ? ' checked' : ''}></label>
+      <p class="dim">${byLevel ? '' : 'Připomínka přijde, když se tak dlouho nepilo a denní cíl není splněný. '}Od ${hhmm(q.from)} do ${hhmm(q.to)} oznámení nechodí. Telefon může načtení odložit, aby šetřil baterii.</p>` : '<p class="dim">Bez načítání na pozadí se měření stáhnou až po otevření aplikace a oznámení nechodí.</p>'}
+      <p class="dim" style="margin:0">${S.synced ? `Naposledy načteno ${new Date(S.synced).toLocaleDateString('cs-CZ')} ${clock(S.synced)}.` : 'Z láhve se zatím nenačítalo.'}</p></section>
+    <section><h2>Záloha</h2>${restored ? `<p>Záloha z ${new Date(restored.at).toLocaleDateString('cs-CZ')}, záznamů: ${num(restored.data.log.length)}, kalibrace: ${restored.data.cal ? 'ano' : 'ne'}. Nahradí všechna současná data.</p>
+        <div class="row">${btn('restore', 'Obnovit', 'main wide')}${btn('dropBackup', 'Zrušit', 'wide')}</div>`
+      : `<p class="dim">Obsahuje záznamy, kalibraci a nastavení. Když je v telefonu zapnuté zálohování Google, ukládají se tato data i tam.</p>${btn('backup', 'Uložit zálohu', 'wide')}${btn('openBackup', 'Obnovit ze zálohy', 'wide')}`}</section>
+    <section><h2>Aplikace</h2><p>Verze ${esc(A ? A.version() : 'náhled')}</p>${btn('update', 'Zkontrolovat aktualizaci', 'wide')}</section>`
+}
+let openLevel = null      // rozbalená úroveň
+function levels(c) {
+  const now = Core.level(c.levels, behind(c)), q = quiet(c)
+  return `<p class="dim">Denní cíl je rozdělený rovnoměrně od ${hhmm(q.to)} do ${hhmm(q.from)}. Úroveň určuje, kolik do plánu chybí.</p>
+    ${c.levels.map((l, i) => { const x = COLORS.find(x => isColor(l.color, x)), is = openLevel === i
+      return `<div class="level"><button class="head" data-a="openLevel" data-v="${i}" aria-expanded="${is}"><span class="led${l.every ? '' : ' off'}" style="--c:${x ? x.hex : `rgb(${l.color.map(v => v * 255).join()})`};opacity:${l.every ? .35 + .65 * l.bright : 1}"></span>
+        <span class="g">${i ? `Chybí ${num(l.behind)} ml` : 'Podle plánu'}${i === now ? '<span class="tag">Teď</span>' : ''}<span class="dim">${l.every ? `${EACH(l.every)}, jas ${l.bright * 100} %` : 'Bez blikání'}${l.note ? `<br>Oznámení ${EACH(l.note).toLowerCase()}` : ''}</span></span>${DOWN}</button>
+      ${is ? `<div class="body">${i ? `<label>Chybí alespoň (ml)<input type="number" inputmode="numeric" data-level="${i}:behind" value="${l.behind}"></label>` : ''}
+        ${dots('levelColor', `${i}:`, l.color)}
+        <label>Jak často<select data-level="${i}:every">${[0, ...OFTEN].map(m => `<option value="${m}"${m === l.every ? ' selected' : ''}>${m ? `${EACH(m)}` : 'Neblikat'}</option>`).join('')}</select></label>
+        <div class="line">Jas</div>${seg(`level|${i}|bright`, [.25, .5, .75, 1].map(b => [b, `${b * 100} %`]), l.bright)}
+        <label>Oznámení v telefonu<select data-level="${i}:note">${[0, ...NOTES].map(m => `<option value="${m}"${m === (l.note || 0) ? ' selected' : ''}>${m ? EACH(m) : 'Neposílat'}</option>`).join('')}</select></label>
+        ${l.note ? seg(`level|${i}|loud`, [[false, 'Potichu'], [true, 'Se zvukem']], !!l.loud) : ''}
+        ${i ? btn('dropLevel', 'Odebrat úroveň', 'wide', i) : ''}</div>` : ''}</div>` }).join('')}
+    ${c.levels.length < 5 ? btn('addLevel', 'Přidat úroveň', 'wide') : ''}
+    <p class="dim" style="margin:14px 0 0">Úroveň přepíná telefon při načtení z láhve, do té doby láhev bliká podle poslední. ${S.phone.sync ? `Na pozadí se načítá ${EACH(S.phone.sync).toLowerCase()}.` : 'Načítání na pozadí je vypnuté, zapíná se v Nastavení.'} Častější blikání a vyšší jas víc vybíjejí baterii.</p>
+    ${c.levels.some(l => l.note) ? '<p class="dim" style="margin:10px 0 0">Oznámení přijde při přechodu do horší úrovně a potom opakovaně, dokud se nenapijete. V noci a po splnění cíle nechodí.</p>' : ''}`
+}
+function filter() {
+  const f = S.filter, u = f && Core.filterUse(f, S.log, Date.now()), d = f && new Date(f.from), two = n => String(n).padStart(2, '0')
+  return `<section><h2>Filtr</h2><label>Typ<select data-filter="type">${[['', 'Nesledovat'], ['essential', 'Essential'], ['advanced', 'Advanced']].map(([v, n]) => `<option value="${v}"${v === (f ? f.type : '') ? ' selected' : ''}>${n}</option>`).join('')}</select></label>
+    ${f ? `<label>Vyměněn<input type="date" data-filter="from" value="${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}"></label>
+    <p>${num(u.ml / 1000)} z ${num(u.limit / 1000)} l, ${num(u.days)}. den z 60.</p>${u.state === 'ok' ? '' : `<p class="bad">${u.state === 'soon' ? 'Brzy bude potřeba výměna.' : 'Filtr je na konci životnosti.'}</p>`}
+    ${btn('newFilter', 'Filtr je právě vyměněný', 'wide')}` : ''}<p class="dim" style="margin:12px 0 0">Počítá se pití změřené láhví. Výrobce uvádí 94 l pro Essential, 151 l pro Advanced, nejdéle 2 měsíce.</p></section>`
 }
 const views = {
+  lahev() {
+    const c = shown(), every = EVERY.includes(c.every) ? EVERY : [...EVERY, c.every].sort((a, b) => a - b)
+    return connection() + `<section><h2>Připomínky pití</h2>
+      ${seg('cfg|style', [['off', 'Vypnuto'], ['one', 'Stejné'], ['plan', 'Podle plánu']], !c.remind ? 'off' : c.plan ? 'plan' : 'one')}
+      ${c.remind && c.plan ? levels(c) : c.remind ? `${dots('color', '', c.color)}
+      ${pick('every', 'Jak často', every.map(m => [m, `${EACH(m)}`]), c.every)}
+      <div class="line">Interval</div>${seg('cfg|mode', [[2, 'Přizpůsobený'], [1, 'Pevný']], c.mode)}<p class="dim">Přizpůsobený používá aplikace LARQ, láhev si ho může upravit. Pevný má blikat stále stejně často.</p>` : '<p class="dim">Láhev nebude připomínat pití.</p>'}</section>
+      <section><h2>Noční klid</h2>${seg('cfg|night', [['off', 'Nikdy'], ['auto', 'V noci'], ['on', 'Stále']], c.night)}
+      ${c.night === 'auto' ? `<label>Od<input type="time" data-cfg="from" value="${hhmm(c.from)}"></label><label>Do<input type="time" data-cfg="to" value="${hhmm(c.to)}"></label>` : ''}
+      <p class="dim">V době klidu láhev nemá připomínat pití. Zda zhasne i světlo při čištění, zatím není ověřené.</p></section>
+      <section class="save${form ? ' dirty' : ''}">${btn('saveCfg', applying ? 'Ukládání…' : phoneOnly() ? 'Uložit oznámení' : 'Uložit do láhve', 'main wide', '', state !== 'on' && !phoneOnly() || applying)}
+      ${form && (state === 'on' || phoneOnly()) ? '' : `<p class="dim" style="margin:12px 0 0">${state !== 'on' ? 'Nejdřív připojte láhev.' : `${S.cfg ? 'Zobrazené nastavení je uložené.' : device ? 'Zobrazené nastavení je přečtené z láhve.' : 'Nastavení z láhve zatím není načtené.'}
+      Když ho změní aplikace LARQ, Hladina ho při dalším připojení obnoví.`}</p>`}</section>
+      <section><h2>Čištění UV světlem</h2><p>${cleaning() ? 'Čištění probíhá.' : UI[ui] || 'Láhev se čistí i sama. Ruční spuštění funguje stejně jako tlačítko na víčku.'}</p>
+      ${cleaning() ? btn('clean', 'Zastavit čištění', 'wide', 3, state !== 'on') : `<p class="dim">Víčko musí být našroubované na láhvi.</p>
+        <div class="row">${btn('clean', 'Běžné', 'wide', 1, state !== 'on')}${btn('clean', 'Důkladné', 'wide', 2, state !== 'on')}</div>`}</section>
+      ${filter()}
+      <section><h2>Firmware</h2><p>${S.fw ? `Verze ${esc(S.fw)}` : 'Verze se zobrazí po připojení.'}</p><p class="dim" style="margin:0">Aktualizaci firmwaru umí jen aplikace LARQ. Nastavení, které se při ní ztratí, Hladina po připojení obnoví.</p></section>`
+  },
   dnes() {
     const items = S.log.map((x, i) => ({ ...x, i })).filter(x => day(x.ts) === day(Date.now())).reverse()
-    const sum = items.reduce((a, x) => a + x.ml, 0)
+    const sum = Core.total(S.log, Date.now()), late = behind(shown()), plan = late + sum
+    const week = [1, 2, 3, 4, 5, 6, 7].map(n => { const t = new Date(); t.setHours(12, 0, 0, 0); t.setDate(t.getDate() - n)
+      return { t, ml: Core.total(S.log, t) } })
+    const f = S.filter && Core.filterUse(S.filter, S.log, Date.now()), worn = f && { soon: 'Filtr bude brzy potřeba vyměnit.', replace: 'Filtr je na konci životnosti.' }[f.state]
     return connection() + `<section class="today">${bottle(S.cal ? S.level : null)}<div><div class="big">${num(sum)}</div>
-      <p>ml z ${num(S.goal)} ml</p><p class="dim">${S.cal && S.level !== null ? `V láhvi ${num(S.level)} ml, měřeno ${day(S.levelAt) === day(Date.now()) ? '' : new Date(S.levelAt).toLocaleDateString('cs-CZ') + ' '}${clock(S.levelAt)}` : 'Hladina se zobrazí po kalibraci.'}</p></div></section>
+      <p>z ${num(S.goal)} ml</p>
+      <div class="bar" role="img" aria-label="Splněno ${num(sum / S.goal * 100)} %, plán na tuto dobu ${num(plan / S.goal * 100)} %"><b style="width:${Math.min(100, sum / S.goal * 100)}%"></b>${plan > 0 && plan < S.goal ? `<i style="left:${plan / S.goal * 100}%"></i>` : ''}</div><p class="dim">${S.cal && S.level !== null ? `V láhvi ${num(S.level)} ml, měřeno ${day(S.levelAt) === day(Date.now()) ? '' : new Date(S.levelAt).toLocaleDateString('cs-CZ') + ' '}${clock(S.levelAt)}` : 'Hladina se zobrazí po kalibraci.'}</p><p class="dim" style="margin:0">${late >= 10 ? `Do plánu chybí ${num(late)} ml.` : 'Pití odpovídá plánu.'}</p></div></section>
       ${S.cal ? '' : `<section><h2>Láhev není zkalibrovaná</h2><p class="dim">Bez kalibrace lze pití zapisovat jen ručně.</p>${btn('tab', 'Přejít na kalibraci', 'wide', 'kal')}</section>`}
-      <section><h2>Záznamy</h2><ul>${items.map(x => `<li><span class="dim">${clock(x.ts)}</span><span class="g">${num(x.ml)} ml</span>${btn('del', 'Smazat', '', x.i)}</li>`).join('') || '<li class="dim">Dnes zatím žádný záznam.</li>'}</ul>
-      <label>Ruční zápis (ml)<input type="number" inputmode="numeric" id="addMl" value="250"></label>${btn('add', 'Přidat', 'wide')}</section>`
+      ${worn ? `<section><h2>Filtr</h2><p>${worn}</p>${btn('tab', 'Zobrazit filtr', 'wide', 'lahev')}</section>` : ''}
+      <section><h2>Záznamy</h2><ul>${items.map(x => `<li><time class="dim">${clock(x.ts)}</time><span class="g">${num(x.ml)} ml${x.kind ? `, ${Core.KINDS[x.kind][0].toLowerCase()}` : ''}</span><button class="x" data-a="del" data-v="${x.i}" aria-label="Smazat">×</button></li>`).join('') || '<li class="dim">Dnes zatím žádný záznam.</li>'}</ul>
+      <label>Nápoj<select id="addKind">${Object.entries(Core.KINDS).map(([k, v]) => `<option value="${k}">${v[0]}</option>`).join('')}</select></label>
+      <label>Ruční zápis (ml)<input type="number" inputmode="numeric" id="addMl" value="250"></label>${btn('add', 'Přidat', 'wide')}<p class="dim" style="margin:12px 0 0">Alkohol se do denního cíle nepočítá.</p></section>
+      <section><h2>Posledních 7 dní</h2><ul class="week">${week.map(d => `<li><span class="d dim">${d.t.toLocaleDateString('cs-CZ', { weekday: 'short', day: 'numeric', month: 'numeric' })}</span><div class="bar"><b style="width:${Math.min(100, d.ml / S.goal * 100)}%"></b></div><span class="n">${num(d.ml)} ml</span></li>`).join('')}</ul></section>`
   },
   kal() {
     if (draft && draft.failed) return `<section><h2>Kalibrace nevyšla</h2><p>Naměřená vzdálenost neodpovídá objemům: ${draft.steps.map(s => `${num(s.ml)} ml = ${num(s.raw)} mm`).join(', ')}. Od prázdné k plné láhvi má plynule klesat.</p>
@@ -316,25 +650,39 @@ const views = {
         <section><ul>${STEPS.map((x, i) => `<li class="${i === scan.i ? 'now' : 'dim'}"><span class="g">${x[1]}</span>${i >= scan.i ? '' : scan.skipped.includes(i) ? 'vynecháno' : 'hotovo'}</li>`).join('')}</ul></section>`
     }
     const kinds = scan ? Object.values(scan.keys) : [], moving = kinds.filter(k => k.size > 1).length
-    return connection() + `<section><h2>Sken láhve</h2>${scan ? `<p>Sken je hotový. Zpráv: ${num(scan.count)}, zdrojů dat: ${kinds.length}, z toho se měnilo: ${moving}.</p>
+    return connection() + settings() + `<section><h2>Sken láhve</h2>${scan ? `<p>Sken je hotový. Zpráv: ${num(scan.count)}, zdrojů dat: ${kinds.length}, z toho se měnilo: ${moving}.</p>
       <p>${moving ? 'Další krok: uložit diagnostiku níže.' : 'Láhev sama neposílá nic, co by se měnilo. Diagnostika je i tak potřebná k určení protokolu.'}</p>`
       : `<p>Šest krátkých kroků, asi 5 minut. Zaznamená se, co láhev posílá při pohybu, otevření a změně hladiny.</p><p class="dim">Láhev naplňte alespoň do poloviny.</p>`}
       ${btn('startScan', scan ? 'Opakovat sken' : 'Začít sken', scan ? 'wide' : 'main wide', '', state !== 'on')}${state !== 'on' ? '<p class="dim" style="margin-top:8px">Nejdřív připojte láhev.</p>' : ''}</section>
       <section><h2>Diagnostika</h2><p>Uloží záznam komunikace s láhví do souboru ZIP. Nikam se neodesílá. Může obsahovat výrobní číslo láhve.</p>
       <label><span>Přidat části aplikace LARQ z tohoto telefonu, které popisují protokol</span><input type="checkbox" id="larq" checked></label>${btn('report', 'Uložit diagnostiku', 'main wide')}</section>
-      <section><h2>Nastavení</h2>${field('goal', 'Denní cíl (ml)')}${field('minDrink', 'Nejmenší napití (ml)')}<p class="dim">Menší doušky se sčítají, dokud této hodnoty nedosáhnou.</p>
-      ${state === 'on' ? btn('disconnect', 'Odpojit láhev', 'wide') : ''}${btn('update', 'Zkontrolovat aktualizaci', 'wide')}<p class="dim" style="margin:12px 0 0">Verze ${esc(A ? A.version() : 'náhled')}</p></section>
       <section><h2>Poslední data z láhve</h2><ul>${[...last].map(([u, [ts, h]]) => `<li><span class="g"><code>${esc(u.slice(0, 8))}</code><br><code>${esc(h.slice(0, 80))}${h.length > 80 ? '…' : ''}</code></span><span class="dim">${clock(ts)}</span></li>`).join('') || '<li class="dim">Zatím žádná.</li>'}</ul></section>`
   },
 }
 function draw() {
+  if (BG) return
   head()
   $('view').innerHTML = views[tab]()
-  $('nav').innerHTML = [['dnes', 'Dnes'], ['kal', 'Kalibrace'], ['dia', 'Diagnostika']].map(([t, n]) => `<button data-a="tab" data-v="${t}" aria-current="${t === tab}">${n}</button>`).join('')
+  $('nav').innerHTML = [['dnes', 'Dnes', '<path d="M12 3s6.5 7 6.5 11.5a6.5 6.5 0 0 1-13 0C5.5 10 12 3 12 3Z"/>'], ['lahev', 'Láhev', '<path d="M10 3h4v3h-4zM8.500 6h7A1.500 1.500 0 0 1 17 7.500V19a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V7.500A1.500 1.500 0 0 1 8.500 6ZM7 12h10"/>'],
+    ['kal', 'Kalibrace', '<path d="M8 3h8v18H8zM8 7h3M8 11h4M8 15h3"/>'], ['dia', 'Nastavení', '<path d="M4 8h9M19 8h1M4 16h1M11 16h9"/><circle cx="16" cy="8" r="2.500"/><circle cx="8" cy="16" r="2.500"/>']]
+    .map(([t, n, d]) => `<button data-a="tab" data-v="${t}" aria-current="${t === tab}"><span><svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg></span>${n}</button>`).join('')
 }
-draw()
-if (S.bottle && A) act.reconnect()
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { draw(); if (S.bottle && A && state === 'off' && !scanning) act.reconnect() } })
+if (BG) S.bottle ? A.connect(S.bottle.addr) : finish(false)
+else {
+  draw()
+  if (A) A.schedule(S.phone.sync)
+  if (S.bottle && A) act.reconnect()
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      // Skrytá aplikace láhev uvolní, data potom mění jen načtení na pozadí.
+      if (S.phone.sync && A && !applying && !draft && !(scan && !scan.done)) { if (scanning) A.stopScan(); if (state !== 'off') A.disconnect() }
+      return
+    }
+    if (state === 'off') load()
+    draw()
+    if (S.bottle && A && state === 'off' && !scanning) act.reconnect()
+  })
+}
 </script>
 </body>
 </html>

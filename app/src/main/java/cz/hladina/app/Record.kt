@@ -1,5 +1,6 @@
 package cz.hladina.app
 
+import android.content.Context
 import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.Executors
@@ -11,7 +12,7 @@ import java.util.zip.ZipOutputStream
  * Záznam komunikace v telefonu: jedna událost na řádek (JSON), přežije ukončení aplikace.
  * Drží se aktuální a předchozí soubor, dohromady nejvýš 20 MB.
  */
-class Record(private val dir: File) {
+class Record private constructor(private val dir: File) {
     private val file = File(dir, "scan.jsonl")
     private val older = File(dir, "scan-starsi.jsonl")
     private val worker = Executors.newSingleThreadExecutor()
@@ -36,5 +37,11 @@ class Record(private val dir: File) {
                 zip.closeEntry()
             }
         }.get(60, TimeUnit.SECONDS)
+    }
+
+    companion object {
+        private var one: Record? = null
+        /** Jediný záznam pro celou aplikaci, zapisuje do něj obrazovka i načtení na pozadí. */
+        @Synchronized fun of(ctx: Context) = one ?: Record(ctx.applicationContext.filesDir).also { one = it }
     }
 }

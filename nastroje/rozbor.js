@@ -109,6 +109,7 @@ function report(events, codeUuids = new Map()) {
     if (r.code !== 1) p(`${at} ${who}: kód ${r.code}`)
     if (r.what === 'TofState') p(`${at} ${who}: teď ${r.mm} mm, signál ${r.kcps}`)
     if (r.what === 'TimeSettings') p(`${at} ${who}: hodiny láhve ${new Date(r.ms).toISOString()}`)
+    if (r.set) p(`${at} ${who}: ${r.what} ${JSON.stringify(r.set)}`)
     for (const x of r.items || []) p(`${at} ${who}: historie ${new Date(x.ts * 1000).toISOString()} ${x.mm} mm, signál ${x.kcps}, spouštěč ${x.trigger}`)
   }
 

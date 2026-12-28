@@ -90,3 +90,140 @@ test('protokol: dotazy mají přesný tvar', () => {
   assert.equal(C.request(0x40000001, 'TofState'), '0d01000040122b0a29747970652e676f6f676c65617069732e636f6d2f52657175657374476574436170546f665374617465')
   assert.equal(C.request(7, 'TofLog', 1798199957), '0d0700000012380a27747970652e676f6f676c65617069732e636f6d2f52657175657374476574436170546f664c6f67120d0a0b0895b5b9d9061504000000')
 })
+
+test('nastavení láhve: zápis je bajt po bajtu podle definice', () => {
+  const rem = { state: 1, start: 1, stop: 86400, interval: 5400, color: [1, 0, 0.5, 1] }
+  const inner = '0801' + '1501000000' + '1d80510100' + '2518150000' + '2a0f' + '0d0000803f' + '1d0000003f' + '250000803f'
+  assert.ok(C.command(7, 'HydroReminderSettings', rem).endsWith('0a22' + inner))
+  assert.ok(C.command(7, 'HydroReminderSettings', rem).startsWith('0d07000000'))
+  assert.ok(C.command(7, 'HydroReminderSettings', rem).length / 2 <= 182)
+  assert.throws(() => C.command(7, 'UvSettings', rem))
+  // láhev vrací stejnou zprávu, jen v odpovědi
+  const text = s => hex([...s].map(c => c.charCodeAt(0))), len = h => (h.length / 2).toString(16).padStart(2, '0')
+  const back = (name, h) => {
+    const t = text('type.googleapis.com/ResponseGetCap' + name), body = '0a' + len(h) + h, any = '0a' + len(t) + t + '12' + len(body) + body
+    return C.response('0d070000001001' + '1a' + len(any) + any)
+  }
+  assert.deepEqual(back('HydroReminderSettings', inner).set, rem)
+  assert.deepEqual(back('DoNotDisturbSettings', '0802' + '1510270000' + '250f000000').set, { state: 2, start: 10000, stop: 0, snooze: 15 })
+})
+
+test('nastavení láhve: časy v UTC, připomínky jen mimo noc', () => {
+  const now = { rem: { state: 2, start: 5, stop: 6, interval: 7, color: [0, 0, 0, 0] }, dnd: { state: 0, start: 8, stop: 9, snooze: 15 } }
+  const cfg = { remind: true, every: 60, mode: 2, color: [0, 1, 1], night: 'auto', from: 22 * 3600, to: 7 * 3600 }
+  const w = C.wanted(cfg, now, 3600)
+  assert.deepEqual(w, { rem: { state: 2, start: 6 * 3600, stop: 21 * 3600, interval: 3600, color: [0, 1, 1, 1] }, dnd: { state: 2, start: 21 * 3600, stop: 6 * 3600, snooze: 15 } })
+  assert.deepEqual(C.current(w, 3600), cfg)
+  assert.equal(C.toBottle(3600, 3600), 86400) // půlnoc UTC láhev zná jako 86400
+  assert.equal(C.toLocal(86400, 3600), 3600)
+  assert.equal(C.toBottle(1800, 7200), 86400 - 5400)
+  assert.equal(C.toBottle(7200, 3600, 600), 3000) // láhev jde o 10 minut pozadu
+  const off = C.wanted({ ...cfg, remind: false, night: 'off' }, now, 3600)
+  assert.deepEqual([off.rem.state, off.rem.start, off.rem.stop, off.dnd.state, off.dnd.start], [0, 1, 86400, 0, 8])
+  // letní čas: totéž přání, jiné nastavení
+  assert.ok(C.same(w.rem, C.wanted(cfg, now, 3600).rem)); assert.ok(!C.same(w.rem, C.wanted(cfg, now, 7200).rem))
+  assert.ok(C.same({ ...w.dnd, start: 86400 }, { ...w.dnd, start: 30 }))
+  assert.ok(!C.same(w.rem, { ...w.rem, color: [1, 1, 1, 1] }))
+  assert.deepEqual(C.wanted({ ...cfg, color: null }, now, 3600).rem.color, now.rem.color)
+})
+
+test('hodiny, čištění a úsporný režim: přesné zprávy, jiné režimy odmítne', () => {
+  const type = s => hex([...`type.googleapis.com/${s}`].map(c => c.charCodeAt(0)))
+  assert.ok(C.command(1, 'UvActivate', { mode: 1 }).endsWith(type('RequestSetCapUvActivate') + '12020801'))
+  assert.ok(C.command(1, 'PowerSavingMode', { mode: 1 }).endsWith(type('RequestSetCapPowerSavingMode') + '12020801'))
+  assert.ok(C.command(1, 'TimeSettings', { ms: 1798452000000 }).endsWith(hex([18, 9, 10, 7, 8, ...vi(1798452000000)])))
+  for (const mode of [0, 4, undefined]) assert.throws(() => C.command(1, 'UvActivate', { mode }))
+  assert.throws(() => C.command(1, 'PowerSavingMode', { mode: 0 }))
+  // odpověď zachycená na skutečné láhvi: všechno zhasnuté, úsporný režim vypnutý
+  const r = C.response('0d0300000010011a310a29747970652e676f6f676c65617069732e636f6d2f526573706f6e7365476574436170556953746174651204080f1001')
+  assert.deepEqual([r.what, r.ui, r.saving], ['UiState', 15, false])
+})
+
+test('filtr: rozhoduje objem i čas, ruční zápis se nepočítá', () => {
+  const day = 864e5, from = 1798000000000, log = (n, ml) => Array.from({ length: n }, (_, i) => ({ ts: from + i * 1000, ml }))
+  const use = (type, l, days) => C.filterUse({ type, from }, l, from + days * day)
+  assert.deepEqual([use('essential', log(10, 500), 3).ml, use('essential', log(10, 500), 3).state], [5000, 'ok'])
+  assert.equal(use('essential', log(188, 500), 20).state, 'replace')
+  assert.equal(use('advanced', log(188, 500), 20).state, 'ok')
+  assert.equal(use('advanced', [], 55).state, 'soon'); assert.equal(use('advanced', [], 60).state, 'replace')
+  assert.equal(use('essential', [{ ts: from, ml: 300, hand: 1 }, { ts: from - 1, ml: 300 }], 1).ml, 0)
+})
+
+test('oznámení: připomínka, noc, splněný cíl, baterie a filtr jen jednou', () => {
+  const at = (h, m = 0) => new Date(2026, 11, 28, h, m), night = { from: 22 * 3600, to: 7 * 3600 }
+  const S = { log: [{ ts: +at(9), ml: 300 }], goal: 2000, filter: null, sent: {}, phone: { remind: 60, care: true } }
+  const run = (now, x = {}, s = S) => C.notices(s, now, { battery: 80, synced: true, ...night, ...x })
+  assert.deepEqual(run(at(9, 30)).list, [])
+  const r = run(at(10))
+  assert.equal(r.list[0].text, 'Dnes 300 z 2000 ml.')
+  assert.deepEqual(run(at(10, 30), {}, { ...S, sent: r.sent }).list, [])
+  assert.equal(run(at(11), {}, { ...S, sent: r.sent }).list.length, 1)
+  assert.match(run(at(10), { synced: false }).list[0].text, /nebyla v dosahu/)
+  assert.deepEqual(run(at(23), { battery: 5 }).list, [])
+  assert.deepEqual(run(at(7, 30), {}, { ...S, log: [] }).list, [], 'ráno se čeká od konce noci')
+  assert.equal(run(at(8), {}, { ...S, log: [] }).list.length, 1)
+  assert.deepEqual(run(at(12), {}, { ...S, goal: 300 }).list, [])
+  assert.deepEqual(run(at(12), {}, { ...S, phone: { remind: 0, care: false } }).list, [])
+  const low = run(at(9, 10), { battery: 12 })
+  assert.deepEqual(low.list.map(x => x.id), [2])
+  assert.deepEqual(run(at(9, 20), { battery: 11 }, { ...S, sent: low.sent }).list, [])
+  assert.equal(run(at(9, 20), { battery: 90 }, { ...S, sent: low.sent }).sent.battery, 0)
+  const f = { ...S, filter: { type: 'essential', from: +at(9) - 70 * 864e5 } }, worn = run(at(9, 10), {}, f)
+  assert.deepEqual(worn.list.map(x => x.id), [3]); assert.deepEqual(run(at(9, 20), {}, { ...f, sent: worn.sent }).list, [])
+})
+
+test('nápoje: alkohol se do cíle nepočítá, neznámý druh ano', () => {
+  const now = new Date(2026, 11, 28, 12), log = [{ ml: 100 }, { ml: 200, kind: 'caj' }, { ml: 500, kind: 'alkohol' }, { ml: 50, kind: 'x' }].map(x => ({ ts: +now, ...x }))
+  assert.equal(C.total([...log, { ts: +now - 864e5, ml: 900 }], now), 350)
+})
+
+test('záloha: projde beze změny, poškozený nebo podvržený obsah ne', () => {
+  const points = [{ ml: 0, raw: 230 }, { ml: 300, raw: 170 }, { ml: 680, raw: 60 }]
+  const S = { bottle: { addr: 'C1:02:03:04:05:06', name: 'Láhev' }, capacity: 680, goal: 2100, minDrink: 30, cal: { key: 'mm', points, curve: C.curve(points), error: C.error(points), at: 5 },
+    level: 300, levelAt: 7, cursor: 9, log: [{ ts: 1, ml: 100 }, { ts: 2, ml: 200, hand: 1, kind: 'caj' }],
+    cfg: { remind: true, every: 90, mode: 2, color: [0, 1, 0], night: 'auto', from: 81000, to: 26100 }, filter: { type: 'essential', from: 3 }, phone: { sync: 30, remind: 60, care: true } }
+  assert.deepEqual(C.restore(C.backup(S, 11)), { at: 11, data: S })
+  for (const x of ['', 'x', 'null', '{}', '{"hladina":1}', '[]']) assert.equal(C.restore(x), null)
+  const bad = C.restore(JSON.stringify({ hladina: 1, data: { goal: '<b>', bottle: { addr: '"><script>' }, log: [null, { ts: 'x', ml: 1 }, { ts: 5, ml: 9e9 }, { ts: 5, ml: 10, kind: 'constructor' }],
+    cfg: { every: '<i>', color: ['x', 1, 1], night: 'x' }, cal: { key: 'mm', points: [{}] }, filter: { type: 'toString', from: 1 } } })).data
+  assert.deepEqual([bad.goal, bad.bottle, bad.log, bad.cfg.every, bad.cfg.color, bad.cfg.night, bad.cal, bad.filter], [2000, null, [{ ts: 5, ml: 10 }], 60, [0, 1, 1], 'off', null, null])
+})
+
+test('plán a úrovně: skluz vybírá barvu, jas a četnost', () => {
+  const at = (h, m = 0) => new Date(2026, 11, 28, h, m), from = 22 * 3600, to = 7 * 3600
+  assert.deepEqual([at(6), at(7), at(14, 30), at(22), at(23)].map(t => C.planned(2000, t, from, to)), [0, 0, 1000, 2000, 2000])
+  assert.equal(C.planned(1600, at(16), 0, 8 * 3600), 800) // noc od půlnoci
+  assert.equal(C.planned(1600, at(0, 15), 1800, 8 * 3600), 0) // po půlnoci začíná nový den
+  const levels = [{ behind: 0, color: [0, 0, 1], bright: 0.5, every: 0, note: 0, loud: false }, { behind: 200, color: [1, 1, 0], bright: 1, every: 60, note: 60, loud: false }, { behind: 500, color: [1, 0, 0], bright: 0.5, every: 15, note: 30, loud: true }]
+  assert.deepEqual([-300, 0, 199, 200, 499, 500, 9000].map(b => C.level(levels, b)), [0, 0, 0, 1, 1, 2, 2])
+  const cfg = { remind: true, plan: true, levels, every: 90, mode: 2, color: [1, 1, 1], night: 'auto', from, to }
+  const now = { rem: { state: 0, start: 1, stop: 1, interval: 0, color: [0, 0, 0, 0] }, dnd: { state: 0, start: 1, stop: 1, snooze: 0 } }
+  const rem = b => C.wanted(C.effective(cfg, b), now, 3600).rem
+  assert.equal(rem(0).state, 0) // „Neblikat“
+  assert.deepEqual([rem(300).state, rem(300).interval, rem(300).color], [1, 3600, [1, 1, 0, 1]])
+  assert.deepEqual([rem(600).interval, rem(600).color], [900, [0.5, 0, 0, 1]])
+  assert.deepEqual(C.effective({ ...cfg, plain: true }, 600).color, null)
+  assert.equal(C.effective({ ...cfg, plan: false }, 600).every, 90)
+  const back = C.restore(C.backup({ cfg }, 1)).data.cfg
+  assert.deepEqual(back, cfg)
+  assert.equal(C.restore(C.backup({ cfg: { ...cfg, levels: [{ color: 'x' }] } }, 1)).data.cfg.plan, undefined)
+})
+
+test('oznámení podle úrovní: každá má svou četnost a zvuk', () => {
+  const at = (h, m = 0) => new Date(2026, 11, 28, h, m), levels = [{ behind: 0, note: 0 }, { behind: 200, note: 60 }, { behind: 500, note: 30, loud: true }]
+  // Cíl 1500 ml od 7 do 22 h, tedy 100 ml za hodinu.
+  const S = { log: [{ ts: +at(8), ml: 100 }], goal: 1500, filter: null, sent: {}, cfg: { remind: true, plan: true, levels }, phone: { remind: 60, care: false } }
+  let sent = {}
+  const run = (now, x = {}) => { const r = C.notices({ ...S, ...x, sent }, now, { battery: 80, synced: true, from: 22 * 3600, to: 7 * 3600 }); sent = r.sent; return r.list }
+  assert.deepEqual(run(at(9, 30)), [], 'podle plánu se neposílá, i když je zapnutá obecná připomínka')
+  const first = run(at(10))
+  assert.deepEqual([first[0].text, first[0].quiet], ['Dnes 100 z 1500 ml. Do plánu chybí 200 ml.', true])
+  assert.deepEqual(run(at(10, 30)), []); assert.equal(run(at(11)).length, 1)
+  assert.deepEqual([...run(at(13)), ...run(at(13, 15)), ...run(at(13, 30))].map(x => x.quiet), [false, false], 'horší úroveň hned, potom po 30 min')
+  assert.deepEqual(run(at(13, 35), { log: [...S.log, { ts: +at(13, 34), ml: 10 }] }), [], 'po napití ticho')
+  sent = {}
+  assert.deepEqual(run(at(13), { log: [...S.log, { ts: +at(12, 55), ml: 10 }] }), [], 'přechod těsně po napití se neohlásí')
+  assert.equal(run(at(13, 15), { log: [...S.log, { ts: +at(12, 55), ml: 10 }] }).length, 1, 'ohlásí se později')
+  assert.deepEqual(run(at(14), { goal: 100 }), [])
+  assert.equal(run(at(15), { cfg: { ...S.cfg, plan: false } }).length, 1, 'bez plánu platí obecná připomínka')
+})

@@ -10,10 +10,10 @@ Aplikace pro Android, která měří pití z láhve LARQ PureVis 2 vlastní kali
 
 # Struktura
 - `app/src/main/assets/core.js`: všechny výpočty, bez závislosti na telefonu. Každá změna má mít test.
-- `app/src/main/assets/index.html`: obrazovky a stav (localStorage, klíč `hladina`).
+- `app/src/main/assets/index.html`: obrazovky a stav `S`. V telefonu se ukládá do `data.json` (`Android.load/store`), v prohlížeči do localStorage.
 - `Record.kt`: průběžný záznam do souboru `scan.jsonl`.
 - `nastroje/rozbor.js`: rozbor záznamu, výpočty bere z `core.js`.
-- `Ble.kt`: Bluetooth. `MainActivity.kt`: most `Android.*` a události `event_()`. `Updater.kt`: aktualizace z Releases.
+- `Ble.kt`: Bluetooth. `Bridge.kt`: společný most `Android.*`, uložení dat a oznámení. `MainActivity.kt`: obrazovka. `SyncJob.kt`: tatáž stránka na pozadí (`BG`), končí voláním `finish`. Události z telefonu jdou do `event_()`. `Updater.kt`: aktualizace z Releases.
 
 # Pravidla
 - Texty v aplikaci česky, neutrální tón.
@@ -21,21 +21,24 @@ Aplikace pro Android, která měří pití z láhve LARQ PureVis 2 vlastní kali
 - Při změně rozhodnutí upravit SPEC.md.
 - Repozitář je veřejný. Nepatří do něj klíče, `podpis*`, diagnostika z láhve ani části aplikace LARQ.
 - Firmware láhve se nemění. Služby pro nahrání firmwaru (`Ble.isFirmware`) zůstávají vynechané.
-- Do láhve se zapisují jen tři čtecí dotazy z PROTOKOL.md, hlídá to `Ble.isQuestion`. Další lze přidat, jen když je význam doložený z kódu aplikace LARQ nebo ze záznamu komunikace. Nikdy nezkoušet zápisy naslepo: víčko řídí UV-C lampu.
+- Do láhve se zapisují jen zprávy z tabulky v PROTOKOL.md (dotazy, připomínky, noční klid, hodiny, úsporný režim, spuštění a zastavení čištění), hlídá to `Ble.isAllowed`. Další lze přidat, jen když je význam doložený z kódu aplikace LARQ nebo ze záznamu komunikace. Nikdy nezkoušet zápisy naslepo: víčko řídí UV-C lampu.
 
 # Na co pozor
 - Protokol je popsaný v PROTOKOL.md, včetně toho, co na skutečné láhvi ověřené není.
 - Láhev měří sama po zavření a měření ukládá do historie s časem. Aplikace historii dotahuje po připojení, měření na pozadí proto není potřeba.
-- Čas v historii je v hodinách láhve. Posun se zjišťuje při každém připojení, `S.cursor` je v čase láhve.
+- Čas v historii je v hodinách láhve. Posun se zjišťuje při každém připojení, hodiny se seřizují až po stažení historie (`prepare`), `S.cursor` je v čase láhve.
+- Časy v nastavení láhve jsou v UTC. Převádí je `Core.wanted` a `Core.current`, při každém připojení se nastavení porovná a případně obnoví (`apply`).
 - Měření se spouštěčem 0 vyvolala aplikace dotazem, do pití se nepočítají.
 - `Core.signals` a `Core.rank` používá už jen `nastroje/rozbor.js`.
-- Data se ukládají jen v telefonu. Změna podpisu APK znamená odinstalaci a ztrátu kalibrace.
+- Úrovně podle plánu: `S.cfg` drží přání s úrovněmi, do láhve jde vždy jen `Core.effective` pro aktuální skluz.
+- Nové pole v `S` patří i do `Core.restore`, jinak se při obnově ze zálohy ztratí.
+- Změna podpisu APK znamená odinstalaci, předtím je potřeba uložit zálohu.
 
 # Diagnostika
 `hladina-diagnostika.zip` (tlačítko Uložit diagnostiku) rozebere `nastroje/rozbor.js`. Obsah:
 - `scan.jsonl` a `scan-starsi.jsonl`: jedna událost na řádek, `ts` je čas v ms. Typy `t`: `start`, `adv` (reklamní paket), `services`, `desc` (popisek), `mtu`, `notify`, `ask` (odeslaný dotaz), `value` (`hex`, `push` = oznámení), `err`, `state` (`bond` 12 = spárováno), `mark` (značky `krok … začátek/konec` a `kalibrace <ml> začátek/konec`).
-- `zaznam.json`: `sluzby`, `kalibrace`, `rozpracovano`, `pozice` (kam je načtená historie), `posunHodin`.
+- `zaznam.json`: `sluzby`, `kalibrace`, `rozpracovano`, `pozice` (kam je načtená historie), `posunHodin`, `nastaveni` (přání uživatele), `nastaveniLahve` (přečtené z láhve).
 - `larq/`: kód aplikace LARQ, jen k místnímu rozboru.
 
 # Další krok
-Ověřit na skutečné láhvi okamžité měření, hodiny a kalibraci, potom přesnost proti váze (SPEC.md, Hotovo znamená).
+Ověřit na skutečné láhvi okamžité měření, hodiny, kalibraci, načtení na pozadí a nastavení (barva, četnost, noční klid), potom přesnost proti váze (SPEC.md, Hotovo znamená).

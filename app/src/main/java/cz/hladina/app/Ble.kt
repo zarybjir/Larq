@@ -9,6 +9,7 @@ import android.bluetooth.BluetoothGattCharacteristic
 import android.bluetooth.BluetoothGattDescriptor
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
+import android.bluetooth.le.BluetoothLeScanner
 import android.bluetooth.le.ScanCallback
 import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult
@@ -54,16 +55,18 @@ class Ble(private val ctx: Context, private val emit: (JSONObject) -> Unit) {
             val seen = adverts.getOrPut(r.device.address) { LinkedHashMap() }
             if (hex !in seen && seen.size < 100) seen[hex] = JSONObject().put("t", "adv").put("ts", System.currentTimeMillis())
                 .put("name", r.scanRecord?.deviceName ?: r.device.name ?: "").put("rssi", r.rssi).put("hex", hex)
-            val name = r.scanRecord?.deviceName ?: r.device.name ?: ""
-            // Jen láhve: cizí zařízení (televize, pračka) by po připojení mohlo chtít PIN.
-            val larq = name.startsWith("LARQ", true) || r.scanRecord?.getManufacturerSpecificData(0x59)?.toString(Charsets.US_ASCII) == "CAP"
-            if (larq) ev("found", "addr" to r.device.address, "name" to name.ifEmpty { "LARQ" }, "rssi" to r.rssi)
+            if (isLarq(r)) found(r)
         }
         override fun onScanFailed(errorCode: Int) { main.post { scanning = false; ev("scan", "on" to false, "error" to "Hledání selhalo (kód $errorCode).") } }
     }
+    private fun nameOf(r: ScanResult) = r.scanRecord?.deviceName ?: r.device.name ?: ""
+    /** Jen láhve: cizí zařízení (televize, pračka) by po připojení mohlo chtít PIN. */
+    private fun isLarq(r: ScanResult) = nameOf(r).startsWith("LARQ", true) || r.scanRecord?.getManufacturerSpecificData(MAKER)?.contentEquals(CAP) == true
+    private fun found(r: ScanResult) = ev("found", "addr" to r.device.address, "name" to nameOf(r).ifEmpty { "LARQ" }, "rssi" to r.rssi)
     /** Hledání vybrané láhve podle názvu. Adresu může láhev změnit, stejně ji hledá i aplikace LARQ. */
     private var seeker: ScanCallback? = null
-    private fun stopSeek() { seeker?.let { s -> runCatching { adapter?.bluetoothLeScanner?.stopScan(s) } }; seeker = null }
+    private var reseek: Runnable? = null
+    private fun stopSeek() { reseek?.let(main::removeCallbacks); reseek = null; seeker?.let { s -> runCatching { adapter?.bluetoothLeScanner?.stopScan(s) } }; seeker = null }
 
     /**
      * Čeká bez časového limitu, až se láhev ozve, a připojí ji. Zároveň čeká na poslední známou adresu:
@@ -73,20 +76,46 @@ class Ble(private val ctx: Context, private val emit: (JSONObject) -> Unit) {
         val scanner = adapter?.takeIf { it.isEnabled }?.bluetoothLeScanner
             ?: return ev("state", "s" to "off", "stop" to true, "error" to "Bluetooth je vypnutý.")
         connect(address, true, true)
-        if (!name.startsWith("LARQ_", true)) return
+        seek(scanner, address, name)
+    }
+
+    private fun seek(scanner: BluetoothLeScanner, address: String, name: String) {
+        stopSeek()
+        val known = name.startsWith("LARQ_", true)
+        val others = HashSet<String>()
         val s = object : ScanCallback() {
             override fun onScanResult(callbackType: Int, r: ScanResult) { main.post {
-                if (seeker !== this) return@post
+                if (seeker !== this || !isLarq(r)) return@post
+                val heard = nameOf(r)
+                // Bez uloženého názvu stačí jakákoli láhev LARQ, jiná než vybraná se jen nabídne v seznamu.
+                if (r.device.address != address && known && !heard.equals(name, true)) {
+                    if (others.add(r.device.address + heard)) { ev("err", "op" to "seek", "error" to if (heard.isEmpty()) "láhev bez názvu" else "láhev s jiným názvem"); found(r) }
+                    return@post
+                }
                 stopSeek()
-                ev("addr", "addr" to r.device.address, "changed" to (r.device.address != address))
+                ev("addr", "addr" to r.device.address, "changed" to (r.device.address != address), "name" to heard)
                 open(r.device, false)
+            } }
+            // Android hledání odmítne, třeba když se spouští moc často. Bez opakování by se čekalo marně.
+            override fun onScanFailed(errorCode: Int) { main.post {
+                if (seeker !== this) return@post
+                ev("err", "op" to "seek", "error" to "kód $errorCode")
+                ev("say", "text" to "Telefon hledání odmítl (kód $errorCode). Za půl minuty se zopakuje.")
+                again(scanner, address, name, RETRY)
             } }
         }
         seeker = s
-        // Filtr je nutný, bez něj Android se zhasnutou obrazovkou nehledá.
+        ev("seek")
+        // Se zhasnutou obrazovkou Android bez filtru nehledá. Otevřená aplikace hledá bez něj, stejně jako seznam láhví:
+        // stalo se, že seznam láhev našel a hledání s filtrem podle názvu ne.
         runCatching {
-            scanner.startScan(listOf(ScanFilter.Builder().setDeviceName(name).build()), ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), s)
-        }.onFailure { seeker = null; ev("err", "op" to "seek", "error" to "${it.message}") }
+            scanner.startScan(if (MainActivity.shown()) null else filters(name), ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build(), s)
+        }.onFailure { ev("err", "op" to "seek", "error" to "${it.message}") }
+        again(scanner, address, name, RENEW)
+    }
+    private fun again(scanner: BluetoothLeScanner, address: String, name: String, delay: Long) {
+        reseek?.let(main::removeCallbacks)
+        reseek = Runnable { seek(scanner, address, name) }.also { main.postDelayed(it, delay) }
     }
 
     private val scanEnd = Runnable { stopScan() }
@@ -111,6 +140,8 @@ class Ble(private val ctx: Context, private val emit: (JSONObject) -> Unit) {
     }
 
     val connected get() = gatt != null
+    /** Spojení je navázané a láhev odpovídá. */
+    val online get() = ready
 
     /** wait = čekat bez časového limitu, až se láhev ozve. direct = bez předchozího hledání, telefon tedy nezná typ adresy. Nordic používá náhodnou stálou, ta začíná bity 11. */
     fun connect(address: String, direct: Boolean = false, wait: Boolean = false) {
@@ -296,7 +327,17 @@ class Ble(private val ctx: Context, private val emit: (JSONObject) -> Unit) {
             val end = 9 + b[8]
             return end in 9..b.size && String(b, 9, end - 9, Charsets.US_ASCII) in ALLOWED
         }
+        /** Údaj výrobce v reklamním paketu láhve. */
+        private const val MAKER = 0x59
+        private val CAP = "CAP".toByteArray()
+        /** Láhev podle názvu nebo údaje výrobce, stačí jedno. */
+        fun filters(name: String): List<ScanFilter> = listOfNotNull(if (name.startsWith("LARQ_", true)) ScanFilter.Builder().setDeviceName(name).build() else null,
+            ScanFilter.Builder().setManufacturerData(MAKER, CAP).build())
         private const val READY = "ready"
+        /** Opakování odmítnutého hledání. Android povoluje pět spuštění za 30 sekund. */
+        private const val RETRY = 35_000L
+        /** Obnova dlouhého hledání, Android ho po čase utlumí. */
+        private const val RENEW = 240_000L
         private fun ByteArray.hex() = joinToString("") { "%02x".format(it) }
         private const val SIG = "-0000-1000-8000-00805f9b34fb"
 

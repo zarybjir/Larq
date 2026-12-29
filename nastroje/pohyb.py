@@ -6,7 +6,7 @@ MOCK='''
 window.W={state:'ask',days:{},reads:0};const E=o=>setTimeout(()=>window.event_(o),20);
 window.Android={version:()=>'1',load:()=>localStorage.telefon||'',store:t=>{localStorage.telefon=t;return true},schedule(){},widget(){},background:()=>false,mark(){},
  stepsState:()=>W.state,stepsBackground:()=>W.always||'ask',pinWidget(n){W.pinned=n},steps(n){W.reads++;E(W.fail?{t:'steps',error:'x'}:{t:'steps',state:'on',days:W.days})},
- allowSteps(){if(!W.deny){W.state='on';W.always=W.old?'none':'on'}W.deny?E({t:'steps',state:'ask'}):this.steps(30)},stepsSettings(){W.opened=true},
+ allowSteps(){if(!W.deny){W.state='on';W.always=W.old?'none':'on'}W.deny?E({t:'steps',state:'ask'}):this.steps(30)},stepsSettings(){W.opened=true},openHealth(){W.health=true},stepsCounted:()=>!!W.counts,
  saveData(t){W.backup=t},openData(){E({t:'restore',text:W.file})},disconnect(){}};
 '''
 FILL='''()=>{const day=86400000,now=Date.now(),r=i=>((i*7919)%101)/101;
@@ -27,15 +27,15 @@ with sync_playwright() as p:
         # povolení: odmítnuté, potom udělené
         go('Pohyb'); assert pg.evaluate('W.reads')==0; pg.evaluate('W.deny=true'); pg.click('text=Povolit čtení kroků'); pg.clock.run_for(100)
         pg.click('text=Otevřít povolení'); assert pg.evaluate('W.opened')
-        pg.evaluate("W.state='on';readSteps()"); pg.clock.run_for(100); assert pg.is_visible('text=Dnešní kroky zatím nejsou')
+        pg.evaluate("W.state='on';readSteps()"); pg.clock.run_for(100); assert pg.is_visible('text=dnes žádné kroky nejsou') and pg.is_visible('text=Samsung Health'); pg.evaluate('W.counts=true;draw()'); assert pg.is_visible('text=po chvíli chůze'); pg.click('text=Otevřít Health Connect'); assert pg.evaluate('W.health')
         pg.evaluate("W.days={'2026-12-28':6420,'2026-12-27':9100}"); pg.click('text=Načíst znovu'); pg.clock.run_for(100); assert pg.is_visible('text=z 8 000')
-        pg.evaluate('W.fail=true;readSteps()'); pg.clock.run_for(100); assert pg.is_visible('text=nepodařilo načíst') and pg.is_visible('text=z 8 000'); pg.evaluate('W.fail=false;readSteps()'); pg.clock.run_for(100)
+        pg.evaluate('W.fail=true;readSteps()'); pg.clock.run_for(100); assert pg.is_visible('text=nepodařilo načíst: x') and '${' not in pg.inner_text('body') and pg.is_visible('text=z 8 000'); pg.evaluate('W.fail=false;readSteps()'); pg.clock.run_for(100)
         # widgety: kroky na pozadí odmítnuté, udělené, nedostupné
         pg.evaluate("alwaysAsked=false"); go('Nastavení'); box=pg.locator('#widgety'); box.scroll_into_view_if_needed(); assert 'jen při otevření' in box.inner_text(); pg.screenshot(path=f'/tmp/{scheme}-widgety.png',full_page=True)
         for n,want in((0,'2x1'),(4,'kroky-2x1'),(6,'oboji-2x1'),(8,'oboji-4x1')): box.locator('.sizes button').nth(n).click(); assert pg.evaluate('W.pinned')==want
         pg.evaluate('W.deny=true'); pg.click('text=Povolit obnovu na pozadí'); pg.clock.run_for(100); pg.evaluate('W.opened=false'); box.locator('text=Otevřít povolení').click(); assert pg.evaluate('W.opened')
-        pg.evaluate('W.deny=false;act.allowSteps()'); pg.clock.run_for(100); assert 'po půl hodině' in box.inner_text() and not box.locator('text=povolení').count()
-        pg.evaluate("W.always='none';draw()"); assert 'tento telefon neumí' in box.inner_text(); pg.evaluate("W.state='none';draw()"); assert box.locator('.sizes').count()==1; pg.evaluate("W.state='on';W.always='on'"); go('Pohyb')
+        pg.evaluate('W.deny=false;act.allowSteps()'); pg.clock.run_for(100); assert 'po 5 až 10 minutách' in box.inner_text() and not box.locator('text=povolení').count()
+        pg.evaluate("W.always='ask';readSteps()"); pg.clock.run_for(100); assert 'Chybí druhé' in box.inner_text(), 'změna povolení mimo aplikaci se projeví'; box.screenshot(path=f'/tmp/{scheme}-chybi.png'); pg.evaluate("W.always='none';draw()"); assert 'tento telefon neumí' in box.inner_text(); pg.evaluate("W.state='none';draw()"); assert box.locator('.sizes').count()==1; pg.evaluate("W.state='on';W.always='on'"); go('Pohyb')
         # cvičení: chyba, dnešek, starší den, budoucí den; psaní přežije překreslení
         pg.click('text=Přidat cvičení'); assert pg.is_visible('text=od 1 do 1440') and pg.evaluate('S.moves.length')==0
         pg.focus('[data-entry=min]'); pg.keyboard.type('4'); pg.evaluate('draw()'); pg.keyboard.type('5'); assert pg.input_value('[data-entry=min]')in('45','54'), pg.input_value('[data-entry=min]')
@@ -71,4 +71,9 @@ with sync_playwright() as p:
         pg.evaluate("S.cfg={...FALLBACK,plan:true,levels:LEVELS};S.white=true;tab='lahev';draw();act.openLevel(1)"); assert pg.is_visible('text=blikla bíle') and pg.locator('.dots').count()==0 and pg.locator('[data-v*=bright]').count()==0; shot('lahev-bila'); assert not wide()
         pg.click('text=Znovu zobrazit barvy'); assert pg.locator('.dots').count()==1
         pg.click('text=Přejít na kalibraci'); assert pg.is_visible('text=Trvá asi 10 minut') and pg.get_attribute('nav [data-v=lahev]','aria-current')=='true'
+        # čekání na láhev: láhev s jiným názvem se nabídne, výběr ukončí čekání, paket bez názvu známý název nepřepíše
+        pg.evaluate("Android.waitFor=()=>{};Android.connect=a=>{W.to=a};S.bottle={addr:'A',name:'LARQ'};tab='lahev';reconnect();window.event_({t:'addr',addr:'B',name:'LARQ_x',changed:true})"); assert pg.evaluate('S.bottle')=={'addr':'B','name':'LARQ_x'}
+        assert pg.is_visible('text=Čekání na láhev') and not pg.is_visible('text=neodpovídá uložené')
+        pg.evaluate("window.event_({t:'found',addr:'C',name:'LARQ',rssi:-60})"); assert pg.is_visible('text=neodpovídá uložené'); pg.evaluate("window.event_({t:'found',addr:'C',name:'LARQ_y',rssi:-60});window.event_({t:'found',addr:'C',name:'LARQ',rssi:-50})"); shot('jina-lahev')
+        cal=pg.evaluate('JSON.stringify(S.log)'); pg.click('text=Vybrat'); assert pg.evaluate("[S.bottle.addr,S.bottle.name,W.to,waiting]")==['C','LARQ_y','C',False] and pg.evaluate('JSON.stringify(S.log)')==cal
         print(scheme,'konec, chyby',errs); assert not errs

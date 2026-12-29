@@ -5,7 +5,6 @@ import android.annotation.SuppressLint
 import android.app.PendingIntent
 import android.bluetooth.BluetoothManager
 import android.bluetooth.le.BluetoothLeScanner
-import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanSettings
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -16,8 +15,8 @@ import java.time.LocalTime
 
 /**
  * Čeká na láhev i se zavřenou aplikací. Láhev většinu času spí a ozve se jen krátce, načtení v pevném intervalu ji proto často mine.
- * Hledání podle názvu běží v čipu Bluetooth, aplikaci Android spustí až při nálezu. Po nálezu se hledání vypne
- * a znovu začne za zvolený interval, jinak by vzhůru jsoucí láhev budila telefon několikrát za sekundu.
+ * Hledání podle názvu a údaje výrobce běží v čipu Bluetooth, aplikaci Android spustí až při nálezu. Po nálezu se hledání vypne
+ * a znovu začne za [GAP] minut, jinak by vzhůru jsoucí láhev budila telefon několikrát za sekundu.
  */
 class Presence : BroadcastReceiver() {
     override fun onReceive(ctx: Context, intent: Intent) {
@@ -34,13 +33,15 @@ class Presence : BroadcastReceiver() {
         const val ACTION = "cz.hladina.app.WAKE"
         /** Odstup po nezdařeném načtení v minutách. */
         const val RETRY = 5
+        /** Nejkratší odstup načtení po ozvání láhve v minutách. */
+        const val GAP = 10
         private const val DAY = 86_400
         private fun prefs(ctx: Context) = ctx.getSharedPreferences("presence", Context.MODE_PRIVATE)
-        fun minutes(ctx: Context) = prefs(ctx).getInt("minutes", 0)
+        fun minutes(ctx: Context) = prefs(ctx).getInt("minutes", 0).coerceAtMost(GAP)
 
-        /** minutes = nejkratší odstup načtení, 0 = nečekat. */
+        /** minutes = zvolený interval načítání, 0 = nečekat. */
         fun configure(ctx: Context, minutes: Int, name: String, from: Int, to: Int) {
-            val on = minutes > 0 && name.startsWith("LARQ_", true)
+            val on = minutes > 0 && name.startsWith("LARQ", true)
             prefs(ctx).edit().putInt("minutes", if (on) minutes else 0).putString("name", name).putInt("from", from).putInt("to", to).apply()
             if (on) return resume(ctx)
             prefs(ctx).edit().remove("until").apply()
@@ -54,8 +55,8 @@ class Presence : BroadcastReceiver() {
             return if (inside) (to - now + DAY) % DAY else 0
         }
 
-        private fun left(ctx: Context) = quiet(prefs(ctx).getInt("from", 0), prefs(ctx).getInt("to", 0), LocalTime.now().toSecondOfDay())
-        fun night(ctx: Context) = left(ctx) > 0
+        /** Sekundy do konce nočního klidu, 0 = klid není. */
+        fun left(ctx: Context) = quiet(prefs(ctx).getInt("from", 0), prefs(ctx).getInt("to", 0), LocalTime.now().toSecondOfDay())
 
         /** V nočním klidu odloží čekání až na jeho konec a vrátí true. Noční měření zůstanou v historii láhve, ráno se stáhnou i s časem. */
         fun rest(ctx: Context): Boolean {
@@ -75,14 +76,15 @@ class Presence : BroadcastReceiver() {
         /** Zapne hledání, pokud neběží odstup (rested = právě skončil). Hledání se ztrácí restartem telefonu i vypnutím Bluetooth, volá se proto i při pravidelném načtení. */
         @SuppressLint("MissingPermission")
         fun resume(ctx: Context, rested: Boolean = false) {
+            // Otevřená aplikace hledá láhev sama, čekání se zapne při jejím zavření.
+            if (MainActivity.shown()) return stop(ctx)
             if (rest(ctx)) return
             val p = prefs(ctx)
             val left = p.getLong("until", 0) - System.currentTimeMillis()
             // Delší zbytek než interval znamená změněné hodiny telefonu nebo zkrácený interval.
             if (minutes(ctx) <= 0 || !rested && left > 0 && left <= minutes(ctx) * 60_000L) return
             stop(ctx)
-            val filter = ScanFilter.Builder().setDeviceName(p.getString("name", "")).build()
-            runCatching { scanner(ctx)?.startScan(listOf(filter), ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_POWER).build(), pending(ctx)) }
+            runCatching { scanner(ctx)?.startScan(Ble.filters(p.getString("name", "")!!), ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_POWER).build(), pending(ctx)) }
         }
 
         @SuppressLint("MissingPermission")

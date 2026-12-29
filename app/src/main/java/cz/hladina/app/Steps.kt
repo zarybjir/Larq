@@ -11,6 +11,7 @@ import android.health.connect.LocalTimeRangeFilter
 import android.health.connect.datatypes.StepsRecord
 import android.os.Build
 import android.os.OutcomeReceiver
+import android.os.ext.SdkExtensions
 import org.json.JSONObject
 import java.time.LocalDate
 import java.time.Period
@@ -38,13 +39,21 @@ object Steps {
         else -> "ask"
     }
 
+    /** Telefon kroky do Health Connect zapisuje sám. Bez toho je tam musí ukládat jiná aplikace. */
+    fun counts() = Build.VERSION.SDK_INT >= 34 && SdkExtensions.getExtensionVersion(Build.VERSION_CODES.UPSIDE_DOWN_CAKE) >= 20
+
     /** Povolení, která ještě chybí a telefon je zná. */
     fun missing(ctx: Context) = listOfNotNull(PERMISSION.takeIf { state(ctx) == "ask" }, BACKGROUND.takeIf { background(ctx) == "ask" }).toTypedArray()
 
     /** Posledních [days] dní včetně dneška. Výsledek: {t: steps, days: {RRRR-MM-DD: počet}}, dny bez údaje chybí. */
     fun read(ctx: Context, days: Int, done: (JSONObject) -> Unit) {
-        if (state(ctx) != "on") return done(event().put("state", state(ctx)))
-        runCatching { query(ctx, days.coerceIn(1, 400), done) }.onFailure { done(event().put("error", "${it.message}")) }
+        if (state(ctx) != "on") { Widget.redraw(ctx); return done(event().put("state", state(ctx))) }
+        runCatching { query(ctx, days.coerceIn(1, 400), done) }.onFailure { failed(ctx, it, done) }
+    }
+
+    private fun failed(ctx: Context, e: Throwable, done: (JSONObject) -> Unit) {
+        Widget.redraw(ctx)
+        done(event().put("state", state(ctx)).put("error", "${e.message ?: e.javaClass.simpleName}"))
     }
 
     private fun event() = JSONObject().put("t", "steps")
@@ -62,7 +71,7 @@ object Steps {
                     Widget.steps(ctx, out.optLong(LocalDate.now().toString(), -1).takeIf { it >= 0 })
                     done(event().put("state", "on").put("days", out))
                 }
-                override fun onError(e: HealthConnectException) = done(event().put("error", "${e.message}"))
+                override fun onError(e: HealthConnectException) = failed(ctx, e, done)
             })
     }
 }

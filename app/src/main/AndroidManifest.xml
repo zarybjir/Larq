@@ -68,6 +68,7 @@
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_oboji41" />
         </receiver>
+        <receiver android:name="cz.hladina.app.StepsTick" android:exported="false" />
         <receiver android:name="cz.hladina.app.Presence" android:exported="false" />
         <receiver android:name="cz.hladina.app.InstallResult" android:exported="false" />
     </application>

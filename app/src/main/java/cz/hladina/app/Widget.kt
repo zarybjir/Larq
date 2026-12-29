@@ -1,13 +1,16 @@
 package cz.hladina.app
 
+import android.app.AlarmManager
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.SizeF
 import android.util.TypedValue
 import android.view.View
@@ -31,13 +34,10 @@ open class Widget : AppWidgetProvider() {
     override fun onUpdate(ctx: Context, manager: AppWidgetManager, ids: IntArray) {
         manager.updateAppWidget(ids, views(ctx, kind))
         if (kind == Kind.WATER) return
-        val wait: PendingResult? = goAsync()
-        // Odpověď nemusí přijít, příjemce ale musí včas skončit.
-        val end = Runnable { wait?.finish() }
-        val main = Handler(Looper.getMainLooper())
-        main.postDelayed(end, 8000)
-        refresh(ctx) { if (main.hasCallbacks(end)) { main.removeCallbacks(end); end.run() } }
+        wake(this, ctx)
     }
+
+    override fun onDisabled(ctx: Context) = plan(ctx)
 
     companion object {
         private fun prefs(ctx: Context) = ctx.getSharedPreferences("widget", Context.MODE_PRIVATE)
@@ -65,9 +65,38 @@ open class Widget : AppWidgetProvider() {
             update(ctx, Kind.STEPS, Kind.BOTH)
         }
 
+        /** Překreslí widgety s kroky, když se změnilo povolení nebo se čtení nepodařilo. */
+        fun redraw(ctx: Context) = update(ctx, Kind.STEPS, Kind.BOTH)
+
+        /** Odstup obnovy kroků v ms. */
+        private const val EVERY = 5 * 60_000L
+        private fun able(ctx: Context) = Steps.state(ctx) == "on" && Steps.background(ctx) == "on" && (placed(ctx, Kind.STEPS).isNotEmpty() || placed(ctx, Kind.BOTH).isNotEmpty())
+
+        /**
+         * Naplánuje další obnovu kroků. Budík telefon nebudí: při zhasnutém displeji počká, až se telefon probudí sám, a pak se spustí.
+         * Pravidelná obnova widgetu od Androidu je nejvýš po 30 minutách, zůstává jako záloha a po restartu telefonu budík znovu zapne.
+         */
+        fun plan(ctx: Context) {
+            val alarms = ctx.getSystemService(AlarmManager::class.java)
+            val tick = PendingIntent.getBroadcast(ctx, 2, Intent(ctx, StepsTick::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            if (!able(ctx)) return alarms.cancel(tick)
+            val night = Presence.left(ctx)
+            alarms.set(AlarmManager.ELAPSED_REALTIME, SystemClock.elapsedRealtime() + if (night > 0) (night + 60) * 1000L else EVERY, tick)
+        }
+
+        /** Obnova kroků z příjemce zprávy. Odpověď nemusí přijít, příjemce ale musí včas skončit. */
+        fun wake(from: BroadcastReceiver, ctx: Context) {
+            val wait: PendingResult? = from.goAsync()
+            val end = Runnable { wait?.finish() }
+            val main = Handler(Looper.getMainLooper())
+            main.postDelayed(end, 8000)
+            plan(ctx)
+            refresh(ctx) { if (main.hasCallbacks(end)) { main.removeCallbacks(end); end.run() } }
+        }
+
         /** Načte kroky se zavřenou aplikací, když je widget ukazuje a uživatel to povolil. V nočním klidu nic nenačítá. */
         fun refresh(ctx: Context, done: () -> Unit = {}) {
-            if (Steps.state(ctx) != "on" || Steps.background(ctx) != "on" || Presence.night(ctx) || placed(ctx, Kind.STEPS).isEmpty() && placed(ctx, Kind.BOTH).isEmpty()) return done()
+            if (!able(ctx) || Presence.left(ctx) > 0) return done()
             Steps.read(ctx, 1) { done() }
         }
 
@@ -186,6 +215,11 @@ open class Widget : AppWidgetProvider() {
             return v
         }
     }
+}
+
+/** Budík pro obnovu kroků, viz [Widget.plan]. */
+class StepsTick : BroadcastReceiver() {
+    override fun onReceive(ctx: Context, intent: Intent) = Widget.wake(this, ctx)
 }
 
 class Widget21 : Widget()

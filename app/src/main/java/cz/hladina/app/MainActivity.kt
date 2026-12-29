@@ -60,8 +60,15 @@ class MainActivity : Activity() {
         Notices.clear(this)
     }
 
+    override fun onResume() {
+        super.onResume()
+        readSteps(30) // povolení se mohlo změnit v nastavení telefonu
+    }
+
     override fun onStop() {
         visible = false
+        // Právě načtená láhev se znovu načte až po odstupu, jinak by se hned po zavření připojilo načtení na pozadí.
+        if (ble.online) Presence.pause(this, Presence.minutes(this)) else Presence.resume(this)
         super.onStop()
     }
 
@@ -168,6 +175,7 @@ class MainActivity : Activity() {
         @JavascriptInterface fun stepsState(): String = Steps.state(this@MainActivity)
         /** Čtení kroků pro widget se zavřenou aplikací, viz [Steps.background]. */
         @JavascriptInterface fun stepsBackground(): String = Steps.background(this@MainActivity)
+        @JavascriptInterface fun stepsCounted(): Boolean = Steps.counts()
         @JavascriptInterface fun steps(days: Int) = runOnUiThread { readSteps(days) }
         /** Vyžádá čtení kroků, výsledek přijde jako událost steps. */
         @JavascriptInterface fun allowSteps() = runOnUiThread { Steps.missing(this@MainActivity).let { if (it.isEmpty()) readSteps(30) else requestPermissions(it, ASK_STEPS) } }
@@ -175,6 +183,9 @@ class MainActivity : Activity() {
         @JavascriptInterface fun stepsSettings() = runOnUiThread {
             runCatching { startActivity(Intent("android.health.connect.action.MANAGE_HEALTH_PERMISSIONS").putExtra(Intent.EXTRA_PACKAGE_NAME, packageName)) }
                 .onFailure { say("Povolení je v nastavení telefonu, část Health Connect.") }
+        }
+        @JavascriptInterface fun openHealth() = runOnUiThread {
+            runCatching { startActivity(Intent("android.health.connect.action.HEALTH_HOME_SETTINGS")) }.onFailure { say("Health Connect je v nastavení telefonu.") }
         }
         @JavascriptInterface fun update() = Updater.run(this@MainActivity)
         @JavascriptInterface fun save(text: String, larq: Boolean) = runOnUiThread {
@@ -205,6 +216,7 @@ class MainActivity : Activity() {
     companion object {
         private var open: MainActivity? = null
         /** Aplikace je vidět nebo drží spojení s láhví. */
+        fun shown() = open?.visible ?: false
         fun busy() = open?.let { it.visible || it.ble.connected } ?: false
     }
 }

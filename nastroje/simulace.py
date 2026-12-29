@@ -172,7 +172,7 @@ with sync_playwright() as p:
         assert pg.evaluate('Core.total(S.log,Date.now())')==sum0+200 and pg.is_visible('text=200 ml, čaj'); shot('napoje')
         pg.click('nav >> text=Nastavení'); pg.select_option('[data-phone=sync]','0'); shot('nastaveni-vychozi'); assert not pg.is_visible('text=Připomenout pití')
         pg.locator('.sizes').scroll_into_view_if_needed(); pg.evaluate('scrollBy(0,250)'); tick(5000); shot('widget'); pg.click('.sizes >> text=4×1'); assert pg.evaluate('W.pinned=="4x1"&&JSON.stringify(W.widget)===JSON.stringify(Core.summary(S,Date.now()))&&W.widget.level>0')
-        pg.select_option('[data-phone=sync]','30'); assert pg.evaluate('[W.minutes,W.name]')==[30,'LARQ_test'] and pg.is_visible('text=nejvýš jednou za 30 minut')
+        pg.select_option('[data-phone=sync]','30'); assert pg.evaluate('[W.minutes,W.name]')==[30,'LARQ_test'] and pg.is_visible('text=nejvýš jednou za 10 minut')
         pg.evaluate('W.deny=true'); pg.select_option('[data-phone=remind]','60'); tick(500); assert pg.evaluate('S.phone.remind')==0 and pg.is_visible('text=nejsou povolená')
         pg.evaluate('W.deny=false'); pg.select_option('[data-phone=remind]','60'); tick(500); pg.check('[data-phone=care]'); tick(500)
         assert pg.evaluate('S.phone')=={'sync':30,'remind':60,'care':True}; pg.evaluate('scrollTo(0,250)'); tick(5000); shot('nastaveni')

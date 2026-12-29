@@ -12,7 +12,7 @@ Aplikace pro Android, která měří pití z láhve LARQ PureVis 2 vlastní kali
 # Struktura
 - `app/src/main/assets/core.js`: všechny výpočty, bez závislosti na telefonu. Každá změna má mít test.
 - `app/src/main/assets/index.html`: obrazovky a stav `S`. V telefonu se ukládá do `data.json` (`Android.load/store`), v prohlížeči do localStorage.
-- `Presence.kt`: čekání na láhev se zavřenou aplikací (hledání podle názvu v čipu Bluetooth), při nálezu spustí `SyncJob.now`. Po načtení má odstup podle zvoleného intervalu, po nezdaru 5 minut. V nočním klidu stojí hledání i `SyncJob` (`Presence.rest`).
+- `Presence.kt`: čekání na láhev se zavřenou aplikací (hledání podle názvu v čipu Bluetooth), při nálezu spustí `SyncJob.now`. Po načtení má odstup `GAP` 10 minut, po nezdaru 5 minut. Při otevřené aplikaci čekání stojí, hledá `Ble.waitFor`. V nočním klidu stojí hledání i `SyncJob` (`Presence.rest`).
 - `Steps.kt`: denní součty kroků z Health Connect, jen čtení. Se zavřenou aplikací jen pro widget a s povolením `BACKGROUND` (Android 15, část čtrnáctek).
 - `Record.kt`: průběžný záznam do souboru `scan.jsonl`.
 - `nastroje/rozbor.js`: rozbor záznamu, výpočty bere z `core.js`.
@@ -43,7 +43,7 @@ Aplikace pro Android, která měří pití z láhve LARQ PureVis 2 vlastní kali
 
 # Diagnostika
 `hladina-diagnostika.zip` (tlačítko Uložit diagnostiku) rozebere `nastroje/rozbor.js`. Obsah:
-- `scan.jsonl` a `scan-starsi.jsonl`: jedna událost na řádek, `ts` je čas v ms. Typy `t`: `start`, `adv` (reklamní paket), `services`, `desc` (popisek), `mtu`, `notify`, `ask` (odeslaný dotaz), `value` (`hex`, `push` = oznámení), `err`, `state` (`bond` 12 = spárováno), `wake` (láhev se ozvala se zavřenou aplikací), `mark` (značky `krok … začátek/konec` a `kalibrace <ml> začátek/konec`).
+- `scan.jsonl` a `scan-starsi.jsonl`: jedna událost na řádek, `ts` je čas v ms. Typy `t`: `start`, `adv` (reklamní paket), `services`, `desc` (popisek), `mtu`, `notify`, `ask` (odeslaný dotaz), `value` (`hex`, `push` = oznámení), `err`, `state` (`bond` 12 = spárováno), `seek` (začátek hledání láhve podle názvu), `wake` (láhev se ozvala se zavřenou aplikací), `mark` (značky `krok … začátek/konec` a `kalibrace <ml> začátek/konec`).
 - `zaznam.json`: `sluzby`, `kalibrace`, `rozpracovano`, `pozice` (kam je načtená historie), `posunHodin`, `nastaveni` (přání uživatele), `nastaveniLahve` (přečtené z láhve).
 - `larq/`: kód aplikace LARQ, jen k místnímu rozboru.
 

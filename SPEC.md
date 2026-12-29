@@ -19,7 +19,7 @@ Vstup: vzdálenost hladiny v mm z historie láhve přes Bluetooth, protokol v PR
 - Péče o láhev: seřízení hodin, spuštění a zastavení čištění, sledování filtru, verze firmwaru.
 - Přehled posledních 7 dní.
 - Načítání na pozadí po 15, 30 nebo 60 minutách, ve výchozím stavu vypnuté.
-- Načtení i ve chvíli, kdy se láhev sama ozve, nejvýš jednou za zvolený interval.
+- Načtení i ve chvíli, kdy se láhev sama ozve, nejvýš jednou za 10 minut.
 - Kontrola kalibrace proti obvyklým hodnotám láhve 680 ml: upozornění při měření i u uložené kalibrace.
 - Zkouška blikání: na chvíli nastaví připomínku po minutě ve zvolené barvě, sleduje hlášení láhve a vrátí původní nastavení.
 - Widgety na ploše: pití (2×1, 2×2, 3×2, 4×1), kroky (2×1, 2×2), pití i kroky (2×1, 3×2, 4×1).
@@ -91,6 +91,7 @@ Vstup: vzdálenost hladiny v mm z historie láhve přes Bluetooth, protokol v PR
 - 29. 12. 2026: láhev většinu času spí, pevný interval ji mine. Čekání na název běží v čipu Bluetooth, nápad z projektu albi005/bottle (kód bez licence se nepřebírá).
 - 29. 12. 2026: v nočním klidu se na pozadí nenačítá kvůli baterii. Noční měření zůstávají v historii láhve a ráno se stáhnou i s časem.
 - 29. 12. 2026: přepočet výrobce slouží jen ke kontrole kalibrace, objem se dál počítá z vlastních bodů.
+- 29. 12. 2026: kroky ve widgetu obnovuje budík po 5 minutách, který telefon nebudí. Načtení po ozvání láhve má odstup 10 minut.
 - 29. 12. 2026: kroky ve widgetu se se zavřenou aplikací čtou jen s povolením Androidu pro čtení na pozadí a mimo noční klid.
 - 29. 12. 2026: kroky počítá telefon přes Health Connect (Android 14+), ne vlastní služba: funguje i bez běžící aplikace a nevybíjí baterii.
 - 29. 12. 2026: výrobce uvádí připomínku jako bílé blikání. Barva zůstává jako pokus, po potvrzení bílé se volba skryje.

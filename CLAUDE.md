@@ -13,7 +13,8 @@ Aplikace pro Android, která měří pití z láhve LARQ PureVis 2 vlastní kali
 - `app/src/main/assets/core.js`: všechny výpočty, bez závislosti na telefonu. Každá změna má mít test.
 - `app/src/main/assets/index.html`: obrazovky a stav `S`. V telefonu se ukládá do `data.json` (`Android.load/store`), v prohlížeči do localStorage.
 - `Presence.kt`: čekání na láhev se zavřenou aplikací (hledání podle názvu v čipu Bluetooth), při nálezu spustí `SyncJob.now`. Po načtení má odstup `GAP` 10 minut, po nezdaru 5 minut. Při otevřené aplikaci čekání stojí, hledá `Ble.waitFor`. V nočním klidu stojí hledání i `SyncJob` (`Presence.rest`).
-- `Steps.kt`: denní součty kroků z Health Connect, jen čtení. Se zavřenou aplikací jen pro widget a s povolením `BACKGROUND` (Android 15, část čtrnáctek).
+- `Counter.kt`: kroky ze senzoru přes Recording API. Přihlášení (`subscribe`) může zahodit starší údaje, proto se čte jen od `since` a přičítá k `base`.
+- `Steps.kt`: slučuje senzor a Health Connect, pro den platí vyšší číslo. Health Connect se jen čte, se zavřenou aplikací jen s povolením `BACKGROUND` (Android 15, část čtrnáctek).
 - `Record.kt`: průběžný záznam do souboru `scan.jsonl`.
 - `nastroje/rozbor.js`: rozbor záznamu, výpočty bere z `core.js`.
 - `Ble.kt`: Bluetooth. `Bridge.kt`: společný most `Android.*`, uložení dat a oznámení. `MainActivity.kt`: obrazovka. `SyncJob.kt`: tatáž stránka na pozadí (`BG`), končí voláním `finish`. Události z telefonu jdou do `event_()`. `Updater.kt`: aktualizace z Releases.

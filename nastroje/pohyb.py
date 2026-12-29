@@ -5,8 +5,8 @@ ROOT=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MOCK='''
 window.W={state:'ask',days:{},reads:0};const E=o=>setTimeout(()=>window.event_(o),20);
 window.Android={version:()=>'1',load:()=>localStorage.telefon||'',store:t=>{localStorage.telefon=t;return true},schedule(){},widget(){},background:()=>false,mark(){},
- stepsState:()=>W.state,stepsBackground:()=>W.always||'ask',pinWidget(n){W.pinned=n},steps(n){W.reads++;E(W.fail?{t:'steps',error:'x'}:{t:'steps',state:'on',days:W.days})},
- allowSteps(){if(!W.deny){W.state='on';W.always=W.old?'none':'on'}W.deny?E({t:'steps',state:'ask'}):this.steps(30)},stepsSettings(){W.opened=true},openHealth(){W.health=true},stepsCounted:()=>!!W.counts,
+ stepsInfo:()=>JSON.stringify({phone:W.phone||'none',health:W.state,always:W.always||'ask',counts:!!W.counts}),countSteps(on){if(on&&W.denyCount)return E({t:'steps',state:'ask',denied:true});W.phone=on?'on':'off';this.steps(30)},appSettings(){W.app=true},pinWidget(n){W.pinned=n},steps(n){W.reads++;E(W.fail?{t:'steps',error:'x'}:{t:'steps',state:'on',days:W.days})},
+ allowSteps(){if(!W.deny){W.state='on';W.always=W.old?'none':'on'}W.deny?E({t:'steps',state:'ask'}):this.steps(30)},stepsSettings(){W.opened=true},openHealth(){W.health=true},
  saveData(t){W.backup=t},openData(){E({t:'restore',text:W.file})},disconnect(){}};
 '''
 FILL='''()=>{const day=86400000,now=Date.now(),r=i=>((i*7919)%101)/101;
@@ -25,9 +25,9 @@ with sync_playwright() as p:
         assert not pg.is_visible('text=Cvičení'), 'bez údajů Dnes pohyb neukazuje'
         go('Grafy'); assert pg.locator('text=nejsou žádné údaje').count()==4
         # povolení: odmítnuté, potom udělené
-        go('Pohyb'); assert pg.evaluate('W.reads')==0; pg.evaluate('W.deny=true'); pg.click('text=Povolit čtení kroků'); pg.clock.run_for(100)
-        pg.click('text=Otevřít povolení'); assert pg.evaluate('W.opened')
-        pg.evaluate("W.state='on';readSteps()"); pg.clock.run_for(100); assert pg.is_visible('text=dnes žádné kroky nejsou') and pg.is_visible('text=Samsung Health'); pg.evaluate('W.counts=true;draw()'); assert pg.is_visible('text=po chvíli chůze'); pg.click('text=Otevřít Health Connect'); assert pg.evaluate('W.health')
+        go('Pohyb'); assert pg.evaluate('W.reads')==0; pg.evaluate('W.deny=true'); pg.click('button:has-text("Číst z Health Connect")'); pg.clock.run_for(100)
+        pg.click('button:has-text("Otevřít povolení Health")'); assert pg.evaluate('W.opened')
+        pg.evaluate("W.state='on';readSteps()"); pg.clock.run_for(100); assert pg.is_visible('text=dnes žádné kroky nejsou') and pg.is_visible('text=Samsung Health'); pg.evaluate('W.counts=true;draw()'); assert pg.is_visible('text=až od udělení povolení'); pg.click('text=Otevřít Health Connect'); assert pg.evaluate('W.health')
         pg.evaluate("W.days={'2026-12-28':6420,'2026-12-27':9100}"); pg.click('text=Načíst znovu'); pg.clock.run_for(100); assert pg.is_visible('text=z 8 000')
         pg.evaluate('W.fail=true;readSteps()'); pg.clock.run_for(100); assert pg.is_visible('text=nepodařilo načíst: x') and '${' not in pg.inner_text('body') and pg.is_visible('text=z 8 000'); pg.evaluate('W.fail=false;readSteps()'); pg.clock.run_for(100)
         # widgety: kroky na pozadí odmítnuté, udělené, nedostupné
@@ -36,6 +36,16 @@ with sync_playwright() as p:
         pg.evaluate('W.deny=true'); pg.click('text=Povolit obnovu na pozadí'); pg.clock.run_for(100); pg.evaluate('W.opened=false'); box.locator('text=Otevřít povolení').click(); assert pg.evaluate('W.opened')
         pg.evaluate('W.deny=false;act.allowSteps()'); pg.clock.run_for(100); assert 'po 5 až 10 minutách' in box.inner_text() and not box.locator('text=povolení').count()
         pg.evaluate("W.always='ask';readSteps()"); pg.clock.run_for(100); assert 'Chybí druhé' in box.inner_text(), 'změna povolení mimo aplikaci se projeví'; box.screenshot(path=f'/tmp/{scheme}-chybi.png'); pg.evaluate("W.always='none';draw()"); assert 'tento telefon neumí' in box.inner_text(); pg.evaluate("W.state='none';draw()"); assert box.locator('.sizes').count()==1; pg.evaluate("W.state='on';W.always='on'"); go('Pohyb')
+        # senzor telefonu: odmítnutý, zapnutý, vypnutý
+        pg.clock.run_for(100)
+        pg.evaluate("saved=JSON.stringify(S.steps);days=W.days;S.steps={};W.days={};W.phone='off';W.state='ask';W.denyCount=true;stepsAsked=false;draw()"); shot('senzor')
+        assert pg.is_visible('text=i když je aplikace zavřená'); pg.click('button:has-text("Počítat kroky senzorem")'); pg.clock.run_for(100); pg.click('text=Otevřít nastavení aplikace'); assert pg.evaluate('W.app')
+        pg.evaluate("W.denyCount=false;countDenied=false;draw()"); pg.click('button:has-text("Počítat kroky senzorem")'); pg.clock.run_for(100); assert pg.is_visible('text=Počítání senzorem je zapnuté')
+        pg.evaluate("W.days={'2026-12-28':4200}"); pg.click('text=Načíst znovu'); pg.clock.run_for(100); assert pg.evaluate("S.steps['2026-12-28']")==4200
+        go('Nastavení'); z=pg.locator('#zdroje'); assert 'zapnuto' in z.inner_text() and 'není povolené' in z.inner_text() and 'jen se zapnutým displejem' in pg.inner_text('#widgety'); z.screenshot(path=f'/tmp/{scheme}-zdroje.png')
+        z.locator('text=Vypnout počítání').click(); pg.clock.run_for(100); assert 'vypnuto' in z.inner_text() and 'viz níže' in pg.inner_text('#widgety')
+        pg.evaluate("W.state='on';W.days={};draw()"); go('Pohyb'); pg.clock.run_for(100); pg.evaluate("S.steps={};draw()"); assert pg.is_visible('text=dnes žádné kroky nejsou') and pg.is_visible('text=Počítat kroky senzorem')
+        pg.evaluate("W.phone='none';W.days=days;S.steps=JSON.parse(saved);draw()")
         # cvičení: chyba, dnešek, starší den, budoucí den; psaní přežije překreslení
         pg.click('text=Přidat cvičení'); assert pg.is_visible('text=od 1 do 1440') and pg.evaluate('S.moves.length')==0
         pg.focus('[data-entry=min]'); pg.keyboard.type('4'); pg.evaluate('draw()'); pg.keyboard.type('5'); assert pg.input_value('[data-entry=min]')in('45','54'), pg.input_value('[data-entry=min]')
@@ -49,6 +59,7 @@ with sync_playwright() as p:
         # cíle
         pg.click('text=Upravit cíle')
         for k,v in(('steps','9000'),('move','40'),('weight','78,5')): pg.fill(f'[data-target={k}]',v); pg.dispatch_event(f'[data-target={k}]','change')
+        pg.evaluate("document.querySelector('[data-target=steps]').focus();document.activeElement.value='77';W.counts=!W.counts;readSteps()"); pg.clock.run_for(100); assert pg.input_value('[data-target=steps]')=='77', 'rozepsané číslo zůstane'; pg.evaluate('document.activeElement.blur();readSteps()'); pg.clock.run_for(100); assert pg.input_value('[data-target=steps]')=='9000'
         assert pg.evaluate('S.target')=={'steps':9000,'move':40,'weight':78.5}; pg.fill('[data-target=steps]','5'); pg.dispatch_event('[data-target=steps]','change'); assert pg.evaluate('S.target.steps')==9000
         go('Pohyb'); assert pg.is_visible('text=Do cíle −2 kg.'); shot('pohyb'); assert not wide()
         go('Dnes'); assert pg.is_visible('text=6 420'); shot('dnes-pohyb'); assert not wide()

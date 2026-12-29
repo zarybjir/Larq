@@ -25,6 +25,7 @@ private const val SAVE_DATA = 3
 private const val OPEN_DATA = 4
 private const val ASK_NOTICES = 5
 private const val ASK_STEPS = 6
+private const val ASK_COUNT = 7
 
 class MainActivity : Activity() {
     private lateinit var ui: WebView
@@ -103,6 +104,7 @@ class MainActivity : Activity() {
     override fun onRequestPermissionsResult(code: Int, names: Array<String>, results: IntArray) {
         if (code == ASK_NOTICES) return send(JSONObject().put("t", "notices").put("on", Notices.enabled(this)))
         if (code == ASK_STEPS) return readSteps(30)
+        if (code == ASK_COUNT) return if (checkSelfPermission(Counter.PERMISSION) == PackageManager.PERMISSION_GRANTED) count() else send(JSONObject().put("t", "steps").put("state", Steps.state(this)).put("denied", true))
         if (code != ASK_BLUETOOTH) return
         if (results.isNotEmpty() && results.all { it == PackageManager.PERMISSION_GRANTED }) allowed()
         else send(JSONObject().put("t", "state").put("s", "off").put("stop", true).put("error", "Bez oprávnění Zařízení v okolí nelze láhev najít."))
@@ -125,7 +127,11 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun readSteps(days: Int) = Steps.read(this, days) { send(it) }
+    private fun readSteps(days: Int) = Steps.read(this, days) { send(it); Widget.plan(this) }
+    private fun count() = Counter.start(this) { e ->
+        if (e != null) say("Počítání kroků se nepodařilo zapnout: ${e.message}")
+        readSteps(30)
+    }
 
     private fun larqApks(): List<String> {
         val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
@@ -172,10 +178,16 @@ class MainActivity : Activity() {
         @JavascriptInterface fun scan() = runOnUiThread { withBluetooth { ble.startScan() } }
         @JavascriptInterface override fun waitFor(address: String, name: String) = runOnUiThread { withBluetooth { ble.waitFor(address, name) } }
         @JavascriptInterface fun stopScan() = runOnUiThread { ble.stopScan() }
-        @JavascriptInterface fun stepsState(): String = Steps.state(this@MainActivity)
-        /** Čtení kroků pro widget se zavřenou aplikací, viz [Steps.background]. */
-        @JavascriptInterface fun stepsBackground(): String = Steps.background(this@MainActivity)
-        @JavascriptInterface fun stepsCounted(): Boolean = Steps.counts()
+        /** Zdroje kroků a jejich povolení, viz [Steps.info]. */
+        @JavascriptInterface fun stepsInfo(): String = Steps.info(this@MainActivity).toString()
+        /** Zapne nebo vypne počítání senzorem telefonu. */
+        @JavascriptInterface fun countSteps(on: Boolean) = runOnUiThread {
+            if (!on) { Counter.stop(this@MainActivity); readSteps(30) }
+            else if (checkSelfPermission(Counter.PERMISSION) == PackageManager.PERMISSION_GRANTED) count()
+            else requestPermissions(arrayOf(Counter.PERMISSION), ASK_COUNT)
+        }
+        /** Po druhém odmítnutí Android dotaz neukáže, povolit jde jen v nastavení aplikace. */
+        @JavascriptInterface fun appSettings() = runOnUiThread { startActivity(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", packageName, null))) }
         @JavascriptInterface fun steps(days: Int) = runOnUiThread { readSteps(days) }
         /** Vyžádá čtení kroků, výsledek přijde jako událost steps. */
         @JavascriptInterface fun allowSteps() = runOnUiThread { Steps.missing(this@MainActivity).let { if (it.isEmpty()) readSteps(30) else requestPermissions(it, ASK_STEPS) } }

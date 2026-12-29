@@ -480,7 +480,7 @@ const Core = (() => {
   /** Nové denní součty kroků z telefonu. Dny bez údaje nechá, jak byly, a drží nejvýš 400 dní. */
   function mergeSteps(old, days) {
     const all = { ...old }
-    for (const [k, v] of Object.entries(days)) if (/^\d{4}-\d\d-\d\d$/.test(k) && Number.isFinite(v) && v >= 0 && v < 1e6) all[k] = Math.round(v)
+    for (const [k, v] of Object.entries(days)) if (/^\d{4}-\d\d-\d\d$/.test(k) && Number.isFinite(v) && v >= 0 && v < 1e6) all[k] = Math.max(all[k] || 0, Math.round(v)) // jeden ze zdrojů mohl při čtení chybět
     return Object.fromEntries(Object.entries(all).sort(([a], [b]) => a < b ? -1 : 1).slice(-400))
   }
 

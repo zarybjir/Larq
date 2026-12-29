@@ -32,3 +32,5 @@ android {
     kotlinOptions { jvmTarget = "17" }
 }
 
+// Krokoměr telefonu přes služby Google Play, viz Counter.kt. Jiné knihovny aplikace nemá.
+dependencies { implementation("com.google.android.gms:play-services-fitness:21.2.0") }

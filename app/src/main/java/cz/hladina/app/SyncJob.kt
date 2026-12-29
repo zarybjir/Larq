@@ -29,6 +29,7 @@ class SyncJob : JobService() {
     override fun onStartJob(p: JobParameters): Boolean {
         if (p.jobId == RESUME) { Presence.resume(this, true); return false }
         if (Presence.rest(this)) return false
+        Widget.plan(this)
         Widget.refresh(this)
         // Otevřená aplikace si láhev čte sama a data smí měnit jen jedna stránka.
         if (running != null || MainActivity.busy() || checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) return false

@@ -10,21 +10,24 @@ import android.content.Context
 import android.content.Intent
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.util.SizeF
 import android.util.TypedValue
 import android.view.View
 import android.widget.RemoteViews
 import org.json.JSONObject
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /**
  * Widgety s dnešním pitím, kroky nebo obojím. Pití nepočítají: čísla jim při každém uložení předá stránka (Core.summary).
- * Kroky dodá [Steps]. Pravidelná obnova je kvůli krokům a půlnoci, kdy se součet vynuluje i bez spuštění stránky.
+ * Kroky dodá [Steps]. Obnovu kroků a vynulování o půlnoci řídí budík, viz [plan].
  * Velikost jde měnit, podtřídy se liší obsahem a výchozí velikostí v nabídce widgetů.
  */
 open class Widget : AppWidgetProvider() {
@@ -33,7 +36,6 @@ open class Widget : AppWidgetProvider() {
 
     override fun onUpdate(ctx: Context, manager: AppWidgetManager, ids: IntArray) {
         manager.updateAppWidget(ids, views(ctx, kind))
-        if (kind == Kind.WATER) return
         wake(this, ctx)
     }
 
@@ -58,30 +60,39 @@ open class Widget : AppWidgetProvider() {
             update(ctx, *Kind.values())
         }
 
-        /** Dnešní kroky právě načtené z telefonu, null = telefon pro dnešek žádné nemá. */
+        /** Dnešní kroky právě načtené z telefonu, null = není žádný údaj. Během dne se počet nesnižuje, jeden ze zdrojů mohl chybět. */
         fun steps(ctx: Context, count: Long?) {
-            val text = if (count == null) "" else JSONObject().put("day", LocalDate.now().toString()).put("n", count).put("at", System.currentTimeMillis()).toString()
-            prefs(ctx).edit().putString("steps", text).apply()
+            val today = LocalDate.now().toString()
+            val last = runCatching { JSONObject(prefs(ctx).getString("steps", "")!!) }.getOrNull()?.takeIf { it.optString("day") == today }?.optLong("n")
+            if (count != null) prefs(ctx).edit().putString("steps", JSONObject().put("day", today).put("n", maxOf(count, last ?: 0)).put("at", System.currentTimeMillis()).toString()).apply()
             update(ctx, Kind.STEPS, Kind.BOTH)
         }
 
-        /** Překreslí widgety s kroky, když se změnilo povolení nebo se čtení nepodařilo. */
-        fun redraw(ctx: Context) = update(ctx, Kind.STEPS, Kind.BOTH)
-
         /** Odstup obnovy kroků v ms. */
         private const val EVERY = 5 * 60_000L
-        private fun able(ctx: Context) = Steps.state(ctx) == "on" && Steps.background(ctx) == "on" && (placed(ctx, Kind.STEPS).isNotEmpty() || placed(ctx, Kind.BOTH).isNotEmpty())
+        /** Bez widgetu stačí ukládat denní počty, senzor je drží 10 dní. */
+        private const val RARELY = 6 * 3600_000L
+        /** Další pokus, když se telefon probudil se zhasnutým displejem. Po rozsvícení se kroky načtou nejpozději za tuto dobu. */
+        private const val DARK = 2 * 60_000L
+        private fun dark(ctx: Context) = !ctx.getSystemService(PowerManager::class.java).isInteractive
+        private fun shown(ctx: Context) = placed(ctx, Kind.STEPS).isNotEmpty() || placed(ctx, Kind.BOTH).isNotEmpty()
+        private fun able(ctx: Context) = Steps.live(ctx) && (shown(ctx) || Counter.state(ctx) == "on")
 
         /**
-         * Naplánuje další obnovu kroků. Budík telefon nebudí: při zhasnutém displeji počká, až se telefon probudí sám, a pak se spustí.
-         * Pravidelná obnova widgetu od Androidu je nejvýš po 30 minutách, zůstává jako záloha a po restartu telefonu budík znovu zapne.
+         * Naplánuje další obnovu. Budík telefon nebudí: spícímu telefonu počká, až se probudí sám, nejčastěji rozsvícením displeje.
+         * Pravidelná obnova od Androidu (updatePeriodMillis) by telefon každou půlhodinu budila, proto je vypnutá.
+         * Po restartu telefonu a po aktualizaci volá Android onUpdate, tím se budík zapne znovu.
          */
         fun plan(ctx: Context) {
             val alarms = ctx.getSystemService(AlarmManager::class.java)
             val tick = PendingIntent.getBroadcast(ctx, 2, Intent(ctx, StepsTick::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-            if (!able(ctx)) return alarms.cancel(tick)
+            val able = able(ctx)
+            if (!able && Kind.values().all { placed(ctx, it).isEmpty() }) return alarms.cancel(tick)
+            val now = ZonedDateTime.now()
+            val midnight = Duration.between(now, now.toLocalDate().plusDays(1).atStartOfDay(now.zone)).toMillis() + 1000
             val night = Presence.left(ctx)
-            alarms.set(AlarmManager.ELAPSED_REALTIME, SystemClock.elapsedRealtime() + if (night > 0) (night + 60) * 1000L else EVERY, tick)
+            val next = if (!able) midnight else if (night > 0) (night + 60) * 1000L else if (!shown(ctx)) RARELY else if (dark(ctx)) DARK else EVERY
+            alarms.set(AlarmManager.ELAPSED_REALTIME, SystemClock.elapsedRealtime() + minOf(next, midnight), tick)
         }
 
         /** Obnova kroků z příjemce zprávy. Odpověď nemusí přijít, příjemce ale musí včas skončit. */
@@ -91,12 +102,15 @@ open class Widget : AppWidgetProvider() {
             val main = Handler(Looper.getMainLooper())
             main.postDelayed(end, 8000)
             plan(ctx)
+            // Po půlnoci se vynulují denní součty, i když se nic nenačítá.
+            val today = LocalDate.now().toString()
+            if (prefs(ctx).getString("drawn", "") != today) { prefs(ctx).edit().putString("drawn", today).apply(); update(ctx, *Kind.values()) }
             refresh(ctx) { if (main.hasCallbacks(end)) { main.removeCallbacks(end); end.run() } }
         }
 
-        /** Načte kroky se zavřenou aplikací, když je widget ukazuje a uživatel to povolil. V nočním klidu nic nenačítá. */
+        /** Načte kroky se zavřenou aplikací, když je widget ukazuje a uživatel to povolil. V nočním klidu a pro widget se zhasnutým displejem nic nenačítá. */
         fun refresh(ctx: Context, done: () -> Unit = {}) {
-            if (!able(ctx) || Presence.left(ctx) > 0) return done()
+            if (!able(ctx) || Presence.left(ctx) > 0 || shown(ctx) && dark(ctx)) return done()
             Steps.read(ctx, 1) { done() }
         }
 
@@ -198,7 +212,7 @@ open class Widget : AppWidgetProvider() {
             v.setTextViewText(R.id.drunk, value?.let { number(it) } ?: "–")
             v.setTextViewText(R.id.goal, when {
                 walk && value == null && Steps.state(ctx) == "none" -> "Kroky nejsou dostupné"
-                walk && value == null && Steps.state(ctx) == "ask" -> "Povolte kroky v\u00a0aplikaci"
+                walk && value == null && Steps.state(ctx) == "ask" -> "Zapněte kroky v\u00a0aplikaci"
                 d.data == null -> "Otevřete aplikaci"
                 walk -> if (goal > 0) "z ${number(goal)}\u00a0kroků" else "kroků"
                 else -> "z ${number(goal)}\u00a0ml"

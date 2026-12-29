@@ -17,16 +17,29 @@ import java.time.LocalDate
 import java.time.Period
 
 /**
- * Denní součty kroků z Health Connect, který je součástí Androidu 14 a novějšího. Kroky počítá sám telefon, i když aplikace neběží,
- * a přidá i kroky z hodinek, když je tam ukládají. Aplikace jen čte, nic nezapisuje.
+ * Denní součty kroků ze dvou zdrojů: senzor telefonu ([Counter]) a Health Connect, který je součástí Androidu 14 a novějšího
+ * a obsahuje kroky z jiných aplikací a hodinek. Z Health Connect aplikace jen čte. Zdroje počítají tutéž chůzi, pro každý den proto platí vyšší číslo.
  */
 object Steps {
     const val PERMISSION = "android.permission.health.READ_STEPS"
     /** Čtení se zavřenou aplikací kvůli widgetu. Má ho Android 15 a novější, čtrnáctka jen po aktualizaci systému. */
     const val BACKGROUND = "android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND"
 
-    /** none = telefon to neumí, ask = chybí povolení, on = lze číst. */
-    fun state(ctx: Context) = when {
+    /** Alespoň jeden zdroj funguje = on, žádný není možný = none, jinak ask. */
+    fun state(ctx: Context): String {
+        val phone = Counter.state(ctx)
+        val health = health(ctx)
+        return if (phone == "on" || health == "on") "on" else if (phone == "none" && health == "none") "none" else "ask"
+    }
+
+    /** Kroky lze číst i se zavřenou aplikací. */
+    fun live(ctx: Context) = Counter.state(ctx) == "on" || health(ctx) == "on" && background(ctx) == "on"
+
+    /** Stav zdrojů pro stránku. */
+    fun info(ctx: Context) = JSONObject().put("phone", Counter.state(ctx)).put("health", health(ctx)).put("always", background(ctx)).put("counts", counts())
+
+    /** Health Connect: none = telefon to neumí, ask = chybí povolení, on = lze číst. */
+    private fun health(ctx: Context) = when {
         Build.VERSION.SDK_INT < 34 || ctx.getSystemService(Context.HEALTHCONNECT_SERVICE) == null -> "none"
         ctx.checkSelfPermission(PERMISSION) == PackageManager.PERMISSION_GRANTED -> "on"
         else -> "ask"
@@ -34,7 +47,7 @@ object Steps {
 
     /** Čtení se zavřenou aplikací: none = telefon to neumí, ask = chybí povolení, on = lze číst. */
     fun background(ctx: Context) = when {
-        state(ctx) == "none" || runCatching { ctx.packageManager.getPermissionInfo(BACKGROUND, 0) }.isFailure -> "none"
+        health(ctx) == "none" || runCatching { ctx.packageManager.getPermissionInfo(BACKGROUND, 0) }.isFailure -> "none"
         ctx.checkSelfPermission(BACKGROUND) == PackageManager.PERMISSION_GRANTED -> "on"
         else -> "ask"
     }
@@ -43,35 +56,39 @@ object Steps {
     fun counts() = Build.VERSION.SDK_INT >= 34 && SdkExtensions.getExtensionVersion(Build.VERSION_CODES.UPSIDE_DOWN_CAKE) >= 20
 
     /** Povolení, která ještě chybí a telefon je zná. */
-    fun missing(ctx: Context) = listOfNotNull(PERMISSION.takeIf { state(ctx) == "ask" }, BACKGROUND.takeIf { background(ctx) == "ask" }).toTypedArray()
+    fun missing(ctx: Context) = listOfNotNull(PERMISSION.takeIf { health(ctx) == "ask" }, BACKGROUND.takeIf { background(ctx) == "ask" }).toTypedArray()
 
     /** Posledních [days] dní včetně dneška. Výsledek: {t: steps, days: {RRRR-MM-DD: počet}}, dny bez údaje chybí. */
     fun read(ctx: Context, days: Int, done: (JSONObject) -> Unit) {
-        if (state(ctx) != "on") { Widget.redraw(ctx); return done(event().put("state", state(ctx))) }
-        runCatching { query(ctx, days.coerceIn(1, 400), done) }.onFailure { failed(ctx, it, done) }
+        Counter.read(ctx) { phone, wrong ->
+            if (health(ctx) != "on") return@read finish(ctx, phone, emptyMap(), wrong, done)
+            runCatching { query(ctx, days.coerceIn(1, 400)) { found, e -> finish(ctx, phone, found, wrong ?: e, done) } }
+                .onFailure { finish(ctx, phone, emptyMap(), wrong ?: it, done) }
+        }
     }
 
-    private fun failed(ctx: Context, e: Throwable, done: (JSONObject) -> Unit) {
-        Widget.redraw(ctx)
-        done(event().put("state", state(ctx)).put("error", "${e.message ?: e.javaClass.simpleName}"))
+    private fun finish(ctx: Context, phone: Map<String, Long>, health: Map<String, Long>, e: Throwable?, done: (JSONObject) -> Unit) {
+        val all = (phone.keys + health.keys).associateWith { maxOf(phone[it] ?: 0, health[it] ?: 0) }
+        Widget.steps(ctx, all[LocalDate.now().toString()])
+        done(JSONObject().put("t", "steps").put("state", state(ctx)).put("days", JSONObject(all)).apply {
+            // Bez povolení na pozadí selže jen Health Connect, údaj ze senzoru platí.
+            if (e != null) put("error", e.message ?: e.javaClass.simpleName)
+        })
     }
-
-    private fun event() = JSONObject().put("t", "steps")
 
     @TargetApi(34)
-    private fun query(ctx: Context, days: Int, done: (JSONObject) -> Unit) {
+    private fun query(ctx: Context, days: Int, done: (Map<String, Long>, Throwable?) -> Unit) {
         val end = LocalDate.now().plusDays(1)
         val range = LocalTimeRangeFilter.Builder().setStartTime(end.minusDays(days.toLong()).atStartOfDay()).setEndTime(end.atStartOfDay()).build()
         val request = AggregateRecordsRequest.Builder<Long>(range).addAggregationType(StepsRecord.STEPS_COUNT_TOTAL).build()
         ctx.getSystemService(HealthConnectManager::class.java).aggregateGroupByPeriod(request, Period.ofDays(1), ctx.mainExecutor,
             object : OutcomeReceiver<List<AggregateRecordsGroupedByPeriodResponse<Long>>, HealthConnectException> {
                 override fun onResult(result: List<AggregateRecordsGroupedByPeriodResponse<Long>>) {
-                    val out = JSONObject()
-                    for (r in result) r.get(StepsRecord.STEPS_COUNT_TOTAL)?.let { out.put(r.startTime.toLocalDate().toString(), it) }
-                    Widget.steps(ctx, out.optLong(LocalDate.now().toString(), -1).takeIf { it >= 0 })
-                    done(event().put("state", "on").put("days", out))
+                    val out = HashMap<String, Long>()
+                    for (r in result) r.get(StepsRecord.STEPS_COUNT_TOTAL)?.let { out[r.startTime.toLocalDate().toString()] = it }
+                    done(out, null)
                 }
-                override fun onError(e: HealthConnectException) = failed(ctx, e, done)
+                override fun onError(e: HealthConnectException) = done(emptyMap(), e)
             })
     }
 }

@@ -55,7 +55,7 @@ with sync_playwright() as p:
         def tick(ms):
             for _ in range(0,ms,500): pg.clock.run_for(500)
         def cal():
-            pg.click('nav >> text=Kalibrace'); pg.click('text=Začít')
+            pg.click('nav >> text=Láhev'); pg.click('[data-v=kal]'); pg.click('text=Začít')
             for ml in pg.evaluate('Core.plan(S.capacity)'):
                 pg.evaluate(f'lid({ml})'); tick(6000)
                 if ml==460: shot('krok')

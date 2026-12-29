@@ -23,13 +23,15 @@ Vstup: vzdálenost hladiny v mm z historie láhve přes Bluetooth, protokol v PR
 - Widget na ploše: láhev s hladinou, dnešní pití, cíl. V nabídce ve velikostech 2×1, 2×2, 3×2 a 4×1.
 - Oznámení v telefonu: připomínka pití, slabá baterie, filtr. Platí noční klid. Při blikání podle plánu má každá úroveň vlastní četnost oznámení a volbu zvuku.
 - Druhy nápojů u ručního zápisu.
+- Pohyb: kroky z telefonu (Health Connect), ruční zápis cvičení a váhy, denní cíle, cílová váha.
+- Grafy pití, kroků, cvičení a váhy za 7 dní, 30 dní, 3 měsíce a rok.
 - Záloha a obnova dat.
 - Export diagnostiky.
 - Aktualizace z GitHubu.
 
 ## Mimo rozsah
 - Aktualizace firmwaru, proud a doba UV-C lampy, ochranné meze, tovární reset.
-- Propojení se zdravotními aplikacemi, účet na serveru.
+- Zápis do zdravotních aplikací, účet na serveru.
 
 ## Hotovo znamená
 - [x] Výpočty prochází testy (`node --test`).
@@ -84,6 +86,9 @@ Vstup: vzdálenost hladiny v mm z historie láhve přes Bluetooth, protokol v PR
 - 28. 12. 2026: do zálohy telefonu jde jen `data.json`, ne záznam komunikace.
 - 28. 12. 2026: plán rozděluje denní cíl rovnoměrně na dobu mimo noční klid. Úrovně láhev nezná, přepisuje je telefon při načtení, a jen když se úroveň změní.
 - 28. 12. 2026: widget ukazuje poslední načtené hodnoty s časem měření, sám se k láhvi nepřipojuje.
+- 29. 12. 2026: kroky počítá telefon přes Health Connect (Android 14+), ne vlastní služba: funguje i bez běžící aplikace a nevybíjí baterii.
+- 29. 12. 2026: výrobce uvádí připomínku jako bílé blikání. Barva zůstává jako pokus, po potvrzení bílé se volba skryje.
+- 29. 12. 2026: Kalibrace je v záložce Láhev, v liště ji nahradily Pohyb a Grafy.
 - 28. 12. 2026: uložená láhev se hledá podle názvu, ne podle adresy. Výpadek spojení otevřená aplikace obnoví sama.
 - 28. 12. 2026: animace a kroužení nejsou, láhev pro ně nemá zprávu.
 - 28. 12. 2026: firmware se dál neaktualizuje. Soubor vydává jen server výrobce pro přihlášený účet, volat ho jménem aplikace LARQ se nebude.

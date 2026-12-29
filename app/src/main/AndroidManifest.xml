@@ -5,6 +5,7 @@
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.health.READ_STEPS" />
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="true" />
     <queries>
         <intent>
@@ -20,6 +21,14 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- Bez této položky Android čtení kroků nenabídne k povolení. -->
+        <activity-alias android:name="cz.hladina.app.HealthInfo" android:exported="true" android:targetActivity="cz.hladina.app.MainActivity"
+            android:permission="android.permission.START_VIEW_PERMISSION_USAGE">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW_PERMISSION_USAGE" />
+                <category android:name="android.intent.category.HEALTH_PERMISSIONS" />
+            </intent-filter>
+        </activity-alias>
         <service android:name="cz.hladina.app.SyncJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE" />
         <receiver android:name="cz.hladina.app.Widget21" android:exported="false" android:label="@string/widget21_name">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>

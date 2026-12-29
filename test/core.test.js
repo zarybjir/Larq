@@ -181,7 +181,8 @@ test('záloha: projde beze změny, poškozený nebo podvržený obsah ne', () =>
   const points = [{ ml: 0, raw: 230 }, { ml: 300, raw: 170 }, { ml: 680, raw: 60 }]
   const S = { bottle: { addr: 'C1:02:03:04:05:06', name: 'Láhev' }, capacity: 680, goal: 2100, minDrink: 30, cal: { key: 'mm', points, curve: C.curve(points), error: C.error(points), at: 5 },
     level: 300, levelAt: 7, cursor: 9, log: [{ ts: 1, ml: 100 }, { ts: 2, ml: 200, hand: 1, kind: 'caj' }],
-    cfg: { remind: true, every: 90, mode: 2, color: [0, 1, 0], night: 'auto', from: 81000, to: 26100 }, filter: { type: 'essential', from: 3 }, phone: { sync: 30, remind: 60, care: true } }
+    cfg: { remind: true, every: 90, mode: 2, color: [0, 1, 0], night: 'auto', from: 81000, to: 26100 }, filter: { type: 'essential', from: 3 }, phone: { sync: 30, remind: 60, care: true },
+    steps: { '2026-12-28': 7000 }, white: false, moves: [{ ts: 4, min: 30, kind: 'beh' }], weight: [{ ts: 6, kg: 80.5 }], target: { steps: 9000, move: 45, weight: null } }
   assert.deepEqual(C.restore(C.backup(S, 11)), { at: 11, data: S })
   for (const x of ['', 'x', 'null', '{}', '{"hladina":1}', '[]']) assert.equal(C.restore(x), null)
   const bad = C.restore(JSON.stringify({ hladina: 1, data: { goal: '<b>', bottle: { addr: '"><script>' }, log: [null, { ts: 'x', ml: 1 }, { ts: 5, ml: 9e9 }, { ts: 5, ml: 10, kind: 'constructor' }],
@@ -232,4 +233,37 @@ test('údaje pro widget: místní den, bez alkoholu, hladina jen s kalibrací', 
   const now = +new Date(2026, 0, 5, 0, 30), S = { log: [{ ts: now - 3600000, ml: 400 }, { ts: now, ml: 200 }, { ts: now, ml: 300, kind: 'alkohol' }], goal: 2000, capacity: 680, cal: {}, level: 310.4, levelAt: 7 }
   assert.deepEqual(C.summary(S, now), { day: '2026-01-05', ml: 200, goal: 2000, capacity: 680, level: 310, at: 7 })
   assert.deepEqual(C.summary({ ...S, cal: null }, now), { day: '2026-01-05', ml: 200, goal: 2000, capacity: 680 })
+})
+
+test('denní řady: voda bez alkoholu, dny před prvním záznamem a bez měření jsou null', () => {
+  const at = (d, h = 9) => +new Date(2026, 11, d, h), now = at(29, 20)
+  const S = { log: [{ ts: at(27), ml: 500 }, { ts: at(27), ml: 300, kind: 'alkohol' }, { ts: at(29), ml: 200 }], steps: { '2026-12-28': 7000 },
+    moves: [{ ts: at(28), min: 20 }, { ts: at(28, 18), min: 25 }], weight: [{ ts: at(28, 20), kg: 80.4 }, { ts: at(28, 7), kg: 81 }] }
+  const v = (w, n = 4) => C.series(S, w, n, now).map(x => x.v)
+  assert.deepEqual(v('water'), [null, 500, 0, 200]); assert.deepEqual(v('steps'), [null, null, 7000, null])
+  assert.deepEqual(v('move'), [null, null, 45, 0]); assert.deepEqual(v('weight'), [null, null, 80.4, null])
+  assert.equal(C.series(S, 'water', 4, now)[0].day, '2026-12-26')
+  // přechod na letní čas nesmí den vynechat ani zdvojit
+  const spring = C.series(S, 'water', 5, +new Date(2026, 2, 31, 0, 30)).map(x => x.day); assert.deepEqual(spring, ['2026-03-27', '2026-03-28', '2026-03-29', '2026-03-30', '2026-03-31'])
+})
+
+test('souhrn, týdenní průměry a osa grafu', () => {
+  const list = [null, 10, 20, null, 30].map((v, i) => ({ day: String(i), v }))
+  assert.deepEqual(C.stats(list, 20), { n: 3, mean: 20, hit: 2, change: 20 }); assert.deepEqual(C.stats([], 5), { n: 0, mean: null, hit: 0, change: null })
+  const w = C.weekly(Array.from({ length: 14 }, (_, i) => ({ day: 'd' + i, v: i < 7 ? null : i }))); assert.deepEqual(w, [{ day: 'd0', v: null }, { day: 'd7', v: 10 }])
+  assert.deepEqual(C.scale(0, 8000).ticks, [0, 5000, 10000]); assert.deepEqual(C.scale(0, 45).ticks, [0, 20, 40, 60])
+  for (const [a, b] of [[79.2, 81.3], [80, 80], [60.1, 95]]) { const s = C.scale(a, b, false); assert.ok(s.lo <= a && s.hi >= b && s.ticks.length >= 2 && s.ticks.length <= 5, JSON.stringify(s)) }
+  assert.ok(C.scale(0, 0).hi > 0)
+})
+
+test('kroky: sloučení dní a nedůvěryhodné hodnoty', () => {
+  assert.deepEqual(C.mergeSteps({ '2026-12-27': 5, '2026-12-28': 100 }, { '2026-12-28': 250, '2026-12-29': 3, x: 9, '2026-12-30': -1 }), { '2026-12-27': 5, '2026-12-28': 250, '2026-12-29': 3 })
+  const many = Object.fromEntries(Array.from({ length: 500 }, (_, i) => [C.dayKey(+new Date(2025, 0, 1 + i, 12)), i])); const m = C.mergeSteps({}, many); assert.equal(Object.keys(m).length, 400); assert.equal(Object.values(m).at(-1), 499)
+})
+
+test('záloha drží pohyb, váhu a cíle', () => {
+  const S = { steps: { '2026-12-28': 7000 }, white: true, moves: [{ ts: 5, min: 30, kind: 'beh' }], weight: [{ ts: 6, kg: 80.5 }], target: { steps: 9000, move: 45, weight: 78 } }
+  const d = C.restore(C.backup(S, 1)).data; for (const k of Object.keys(S)) assert.deepEqual(d[k], S[k], k)
+  const bad = C.restore(C.backup({ moves: [{ ts: 5, min: -1 }, { ts: 5, min: 9, kind: '<b>' }], weight: [{ ts: 1, kg: 9999 }], steps: { '<i>': 1 } }, 1)).data
+  assert.deepEqual([bad.moves, bad.weight, bad.steps, bad.target], [[{ ts: 5, min: 9, kind: 'jine' }], [], {}, { steps: 8000, move: 30, weight: null }])
 })

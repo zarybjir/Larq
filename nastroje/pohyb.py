@@ -1,0 +1,68 @@
+"""Pohyb, váha a grafy v prohlížeči: povolení kroků, zápisy, cíle, grafy, obnova ze zálohy. Snímky do /tmp."""
+import os, sys
+from playwright.sync_api import sync_playwright
+ROOT=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+MOCK='''
+window.W={state:'ask',days:{},reads:0};const E=o=>setTimeout(()=>window.event_(o),20);
+window.Android={version:()=>'1',load:()=>localStorage.telefon||'',store:t=>{localStorage.telefon=t;return true},schedule(){},widget(){},background:()=>false,mark(){},
+ stepsState:()=>W.state,steps(n){W.reads++;E(W.fail?{t:'steps',error:'x'}:{t:'steps',state:'on',days:W.days})},
+ allowSteps(){if(!W.deny)W.state='on';W.deny?E({t:'steps',state:'ask'}):this.steps(30)},stepsSettings(){W.opened=true},
+ saveData(t){W.backup=t},openData(){E({t:'restore',text:W.file})},disconnect(){}};
+'''
+FILL='''()=>{const day=86400000,now=Date.now(),r=i=>((i*7919)%101)/101;
+ for(let i=1;i<300;i++){const t=now-i*day;S.log.push({ts:t,ml:Math.round(1300+r(i)*1200)});if(i%3)S.moves.push({ts:t,min:Math.round(15+r(i+5)*50),kind:['beh','kolo','joga'][i%3]});
+  if(i%4==1)S.weight.push({ts:t,kg:Math.round((80+i*.025+r(i+9)*.8)*10)/10});S.steps[Core.dayKey(t)]=Math.round(3500+r(i+2)*8500)}
+ S.log.push({ts:now,ml:900});save();draw()}'''
+with sync_playwright() as p:
+    b=p.chromium.launch(channel='chrome')
+    for scheme in sys.argv[1:] or ('light','dark'):
+        c=b.new_context(viewport={'width':410,'height':890},color_scheme=scheme,device_scale_factor=1,timezone_id='Europe/Prague',has_touch=True)
+        pg=c.new_page(); errs=[]; pg.set_default_timeout(5000); pg.on('pageerror',lambda e:errs.append(str(e)))
+        pg.clock.install(time='2026-12-28T14:00:00Z'); pg.add_init_script(MOCK); pg.goto('file://'+ROOT+'/app/src/main/assets/index.html')
+        shot=lambda n:pg.screenshot(path=f'/tmp/{scheme}-{n}.png',full_page=True)
+        wide=lambda:pg.evaluate('document.documentElement.scrollWidth>innerWidth')
+        go=lambda n:pg.click(f'nav >> text={n}')
+        assert not pg.is_visible('text=Cvičení'), 'bez údajů Dnes pohyb neukazuje'
+        go('Grafy'); assert pg.locator('text=nejsou žádné údaje').count()==4
+        # povolení: odmítnuté, potom udělené
+        go('Pohyb'); assert pg.evaluate('W.reads')==0; pg.evaluate('W.deny=true'); pg.click('text=Povolit čtení kroků'); pg.clock.run_for(100)
+        pg.click('text=Otevřít povolení'); assert pg.evaluate('W.opened')
+        pg.evaluate("W.state='on';readSteps()"); pg.clock.run_for(100); assert pg.is_visible('text=Dnešní kroky zatím nejsou')
+        pg.evaluate("W.days={'2026-12-28':6420,'2026-12-27':9100}"); pg.click('text=Načíst znovu'); pg.clock.run_for(100); assert pg.is_visible('text=z 8 000')
+        pg.evaluate('W.fail=true;readSteps()'); pg.clock.run_for(100); assert pg.is_visible('text=nepodařilo načíst') and pg.is_visible('text=z 8 000'); pg.evaluate('W.fail=false;readSteps()'); pg.clock.run_for(100)
+        # cvičení: chyba, dnešek, starší den, budoucí den; psaní přežije překreslení
+        pg.click('text=Přidat cvičení'); assert pg.is_visible('text=od 1 do 1440') and pg.evaluate('S.moves.length')==0
+        pg.focus('[data-entry=min]'); pg.keyboard.type('4'); pg.evaluate('draw()'); pg.keyboard.type('5'); assert pg.input_value('[data-entry=min]')in('45','54'), pg.input_value('[data-entry=min]')
+        pg.fill('[data-entry=min]','45'); pg.select_option('[data-entry=kind]','beh'); pg.click('text=Přidat cvičení'); assert pg.is_visible('text=Běh, 45 min') and pg.evaluate('minutes()')==45
+        pg.fill('[data-entry=min]','20'); pg.fill('[data-entry=moveDay]','2026-12-26'); pg.click('text=Přidat cvičení'); assert pg.evaluate('[minutes(),S.moves.length]')==[45,2]
+        pg.evaluate("entry={min:'5',moveDay:'2026-12-30'};act.addMove()"); assert pg.is_visible('text=nebo dřívější datum') and pg.evaluate('S.moves.length')==2; pg.evaluate('entry={};draw()')
+        # váha s čárkou
+        pg.fill('[data-entry=kg]','80,46'); pg.click('text=Zapsat váhu'); pg.fill('[data-entry=kg]','81'); pg.fill('[data-entry=kgDay]','2026-12-20'); pg.click('text=Zapsat váhu')
+        assert pg.evaluate('S.weight.map(x=>x.kg)')==[80.5,81] and pg.is_visible('text=Od předchozího vážení −0,5 kg.'), pg.evaluate('S.weight')
+        pg.evaluate("entry={kg:'8'};act.addWeight();entry={}"); assert pg.evaluate('S.weight.length')==2
+        # cíle
+        pg.click('text=Upravit cíle')
+        for k,v in(('steps','9000'),('move','40'),('weight','78,5')): pg.fill(f'[data-target={k}]',v); pg.dispatch_event(f'[data-target={k}]','change')
+        assert pg.evaluate('S.target')=={'steps':9000,'move':40,'weight':78.5}; pg.fill('[data-target=steps]','5'); pg.dispatch_event('[data-target=steps]','change'); assert pg.evaluate('S.target.steps')==9000
+        go('Pohyb'); assert pg.is_visible('text=Do cíle −2 kg.'); shot('pohyb'); assert not wide()
+        go('Dnes'); assert pg.is_visible('text=6 420'); shot('dnes-pohyb'); assert not wide()
+        go('Pohyb'); pg.locator('[data-a=drop][data-v="moves:1"]').click(); assert pg.evaluate('S.moves.length')==1
+        # grafy
+        pg.evaluate(FILL); go('Grafy')
+        for n,name in((7,'7 dní'),(30,'30 dní'),(91,'3 měsíce'),(364,'Rok')):
+            pg.click(f'.seg >> text={name}'); assert pg.locator('svg.chart').count()==4 and not wide() and 'NaN' not in pg.inner_html('#view'), n; shot(f'grafy-{n}')
+            pg.evaluate("document.querySelector('[data-chart=steps]').scrollIntoView({block:'center'})"); box=pg.locator('[data-chart=steps]').bounding_box(); pg.touchscreen.tap(box['x']+box['width']*.6,box['y']+box['height']/2)
+            assert 'Průměr bez' not in pg.inner_text('#read-steps'); print(scheme,n,'|',pg.inner_text('#read-steps').replace('\n',' '),'|',pg.inner_text('#read-water').replace('\n',' '),'|',pg.inner_text('#read-weight').replace('\n',' '))
+        pg.click('.seg >> text=7 dní'); pg.evaluate("document.querySelector('[data-chart=steps]').scrollIntoView({block:'center'})"); box=pg.locator('[data-chart=steps]').bounding_box(); pg.touchscreen.tap(box['x']+box['width']*.98,box['y']+50); assert '6 420' in pg.inner_text('#read-steps').replace('\xa0',' ') and 'Dnes' in pg.inner_text('#read-steps')
+        pg.focus('[data-chart=steps]'); pg.keyboard.press('ArrowLeft'); assert '27. 12.' in pg.inner_text('#read-steps').replace('\xa0',' ')
+        pg.screenshot(path=f'/tmp/{scheme}-grafy-vyber.png')
+        pg.locator('[data-a=table][data-v=water]').click(); assert pg.locator('section ul li').count()==7
+        # záloha a obnova
+        n=pg.evaluate('[S.moves.length,S.weight.length,Object.keys(S.steps).length,S.target.steps]'); pg.evaluate('act.backup();W.file=W.backup;S={...DEF};save();act.openBackup()'); pg.clock.run_for(100); pg.evaluate('act.restore()')
+        assert pg.evaluate('[S.moves.length,S.weight.length,Object.keys(S.steps).length,S.target.steps]')==n
+        # data ze starší verze bez nových polí
+        pg.evaluate("localStorage.telefon=JSON.stringify({goal:2500,log:[]})"); pg.evaluate('load();draw()'); go('Pohyb'); go('Grafy'); go('Láhev'); assert pg.is_visible('text=Výrobce pro připomínku') or pg.is_visible('text=nebude připomínat')
+        pg.evaluate("S.cfg={...FALLBACK,plan:true,levels:LEVELS};S.white=true;tab='lahev';draw();act.openLevel(1)"); assert pg.is_visible('text=blikla bíle') and pg.locator('.dots').count()==0 and pg.locator('[data-v*=bright]').count()==0; shot('lahev-bila'); assert not wide()
+        pg.click('text=Znovu zobrazit barvy'); assert pg.locator('.dots').count()==1
+        pg.click('text=Přejít na kalibraci'); assert pg.is_visible('text=Trvá asi 10 minut') and pg.get_attribute('nav [data-v=lahev]','aria-current')=='true'
+        print(scheme,'konec, chyby',errs); assert not errs

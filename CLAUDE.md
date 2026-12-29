@@ -5,12 +5,14 @@ Aplikace pro Android, která měří pití z láhve LARQ PureVis 2 vlastní kali
 - Testy výpočtů: `node --test`
 - Jeden test: `node --test --test-name-pattern="křivka"`
 - Obrazovky se simulovanou láhví: `python3 nastroje/simulace.py` (Playwright a Chrome, snímky v /tmp)
+- Pohyb, váha a grafy: `python3 nastroje/pohyb.py`
 - Rozbor diagnostiky z telefonu: `node nastroje/rozbor.js hladina-diagnostika.zip`
 - APK: sestaví GitHub Actions po pushi do main a vydá ho jako Release. Místně `gradle assembleDebug`, jen pokud je k dispozici Android SDK.
 
 # Struktura
 - `app/src/main/assets/core.js`: všechny výpočty, bez závislosti na telefonu. Každá změna má mít test.
 - `app/src/main/assets/index.html`: obrazovky a stav `S`. V telefonu se ukládá do `data.json` (`Android.load/store`), v prohlížeči do localStorage.
+- `Steps.kt`: denní součty kroků z Health Connect, jen čtení a jen při otevřené aplikaci.
 - `Record.kt`: průběžný záznam do souboru `scan.jsonl`.
 - `nastroje/rozbor.js`: rozbor záznamu, výpočty bere z `core.js`.
 - `Ble.kt`: Bluetooth. `Bridge.kt`: společný most `Android.*`, uložení dat a oznámení. `MainActivity.kt`: obrazovka. `SyncJob.kt`: tatáž stránka na pozadí (`BG`), končí voláním `finish`. Události z telefonu jdou do `event_()`. `Updater.kt`: aktualizace z Releases.
@@ -33,6 +35,8 @@ Aplikace pro Android, která měří pití z láhve LARQ PureVis 2 vlastní kali
 - Úrovně podle plánu: `S.cfg` drží přání s úrovněmi, do láhve jde vždy jen `Core.effective` pro aktuální skluz.
 - Widget (`Widget.kt`) nic nepočítá, čísla mu při uložení předá `Core.summary`. Sám řeší jen půlnoc.
 - Nové pole v `S` patří i do `Core.restore`, jinak se při obnově ze zálohy ztratí.
+- Dny bez údaje mají v `Core.series` hodnotu null, ne 0. Do průměrů se nepočítají, stejně jako neuzavřený dnešek.
+- `S.white` = uživatel při zkoušce potvrdil bílé bliknutí, volba barvy a jasu se skrývá.
 - Změna podpisu APK znamená odinstalaci, předtím je potřeba uložit zálohu.
 
 # Diagnostika

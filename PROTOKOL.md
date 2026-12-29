@@ -41,6 +41,7 @@ Další zprávy láhev umí, ale aplikace je neposílá. Část z nich mění pr
 - Připomínky: 1 = stav (0 vypnuto, 1 pevný interval, 2 přizpůsobený interval), 2 = začátek, 3 = konec, 4 = interval v s (vše fixed32), 5 = barva { 1 červená, 2 zelená, 3 modrá, 4 průhlednost } (float, 0 až 1).
 - Noční klid: 1 = stav (0 vypnuto, 1 stále, 2 podle času), 2 = začátek, 3 = konec, 4 = odklad v minutách (fixed32).
 - Světlo jde nastavit jen jako celek: jedna barva, jeden interval. Zpráva pro jednotlivé diody, vzor blikání, animaci ani okamžité rozsvícení v definici není. Průběh blikání (dýchání, pulzování) je pevně ve firmwaru.
+- Výrobce uvádí připomínku jako rychlé bílé blikání a měření jako pozvolné bílé (support.livelarq.com, Light Ring behaviors). Barvu ve zprávě firmware možná nepoužívá.
 - Jas Hladina mění ztmavením složek barvy, význam čtvrté složky (průhlednost) není ověřený.
 - Začátek a konec jsou sekundy dne v UTC, 1 až 86400, půlnoc je 86400. Při změně letního času nebo pásma se musí zapsat znovu.
 - Aplikace LARQ nabízí intervaly 30, 60, 90, 120 a 180 minut a zapisuje stav 2. Připomínky omezuje na dobu bdění, noční klid nastavuje na její doplněk.

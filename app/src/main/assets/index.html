@@ -65,6 +65,12 @@ input[type=checkbox]:checked{background:radial-gradient(circle at 36px 50%,var(-
 .tag{font-size:12px;font-weight:600;padding:3px 9px;border-radius:99px;background:var(--soft);color:var(--water);margin-left:6px;white-space:nowrap}
 .save.dirty{position:sticky;bottom:88px;z-index:1;box-shadow:0 12px 40px -12px #0c1e2766}.save .wide{margin-top:0}
 #toast{position:fixed;inset:auto 16px 92px;background:var(--ink);color:var(--bg);padding:14px 18px;border-radius:18px;box-shadow:0 12px 32px -12px #0c1e2780;display:none;z-index:3}
+.fig{font-size:36px;font-weight:700;line-height:1.1;letter-spacing:-.03em}.fig small{font-size:16px;font-weight:500;letter-spacing:0;color:var(--dim)}
+section>.bar{margin:12px 0 14px}
+input[type=text]{font:inherit;font-weight:550;width:104px;text-align:right;min-height:44px;padding:0 14px;border:0;border-radius:14px;background:var(--well);color:var(--ink)}
+.chart{display:block;width:100%;touch-action:pan-y;user-select:none;margin:4px 0 0}.chart text{font-size:12px;fill:var(--dim);font-variant-numeric:tabular-nums}
+.chart .grid{stroke:var(--line)}.chart .goal{stroke:var(--dim);stroke-width:1.5;stroke-dasharray:6 4}.row.top{align-items:baseline}.key::before{content:"";display:inline-block;width:18px;border-top:2px dashed var(--dim);vertical-align:middle;margin-right:8px}
+.chart .hit{fill:var(--ink);opacity:.09}.read{min-height:44px;margin:0}.read b{font-size:18px}
 code{font-size:12px;overflow-wrap:anywhere}
 :focus-visible{outline:3px solid var(--water);outline-offset:2px}
 #lvl{transition:transform .6s}@media(prefers-reduced-motion:reduce){*{transition:none!important}}
@@ -83,6 +89,8 @@ const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`)
 const A = window.Android || null
 const DEF = { bottle: null, capacity: 680, goal: 2000, minDrink: 30, cal: null, level: null, levelAt: 0, log: [], cursor: null, cfg: null, filter: null, fw: null,
   phone: { sync: 0, remind: 0, care: false }, sent: {}, synced: 0,
+  steps: {}, moves: [], weight: [], target: { steps: 8000, move: 30, weight: null },
+  white: false, // láhev při zkoušce blikla bíle, barvu tedy neumí
   before: null } // nastavení láhve před zkouškou blikání, dokud se nevrátí
 let S = { ...DEF }
 const BG = !!(A && A.background && A.background()) // stránka běží na pozadí bez obrazovky
@@ -105,6 +113,9 @@ function save() {
 }
 
 let tab = 'dnes', state = 'off', scanning = false, found = {}, waiting = false, wanted = false, retry = 0, services = [], last = new Map(), battery = null
+let entry = {}            // rozepsaný zápis cvičení a váhy
+let stepsAsked = false, stepsError = false, more = 5
+let range = 7, aimed = null, table = null // grafy: počet dní, vybraný sloupec {what, i}, otevřené hodnoty
 let draft = null          // rozpracovaná kalibrace {steps, i}
 let probe = null          // právě probíhající měření (objekt), jinak null
 let scan = null           // řízený sken {i, until, count, keys, skipped, done}
@@ -132,6 +143,12 @@ window.event_ = e => {
   if (e.t === 'notices') return noticesAllowed(e.on)
   if (e.t === 'restore') { restored = Core.restore(e.text); if (!restored) toast('Soubor není záloha aplikace Hladina.'); return draw() }
   if (e.t === 'say') return toast(e.text)
+  if (e.t === 'steps') {
+    stepsError = !!e.error; if (e.state === 'on') stepsAsked = false
+    const next = e.days ? Core.mergeSteps(S.steps, e.days) : S.steps
+    if (JSON.stringify(next) !== JSON.stringify(S.steps)) { S.steps = next; save() }
+    return ['dnes', 'pohyb', 'grafy'].includes(tab) ? draw() : undefined
+  }
   if (e.t === 'scan') { scanning = e.on; if (e.error) toast(e.error); return draw() }
   if (e.t === 'addr') { if (e.changed) mark('láhev má jinou adresu'); S.bottle.addr = e.addr; return save() }
   if (e.t === 'found') {
@@ -462,6 +479,8 @@ async function tryBlink(t, color) {
     await sleep(400)
   }
   if (A) A.mark(`zkouška blikání: konec, hlášeno ${t.hits.length}`)
+  // Bílá zkouška o barvách nic neříká.
+  t.taken = taken && t.hex !== '#ffffff'
   const back = mine === session && await giveBack()
   t.text = (mine !== session ? 'Spojení se přerušilo.' : !taken ? 'Láhev zkušební nastavení nepřijala.'
     : t.hits.length ? `Láhev nahlásila bliknutí v ${t.hits.map(h => new Date(h).toLocaleTimeString('cs-CZ')).join(' a ')}. Barva měla být ${t.name}.`
@@ -472,7 +491,7 @@ async function tryBlink(t, color) {
 }
 const progress = t => !t.from ? 'Nastavuje se…' : `Uplynulo ${Math.floor((Date.now() - t.from) / 1000)} s. ${t.lit ? 'Láhev právě hlásí bliknutí.' : t.hits.length ? 'Bliknutí nahlášeno, čeká se na další.' : 'První bliknutí má přijít asi za minutu.'}`
 const testBtn = i => btn('blink', 'Vyzkoušet blikání', 'wide', i, state !== 'on' || applying || testing())
-const testCard = () => `<section class="save dirty"><h2>Zkouška blikání</h2>${test.text ? `<p>${test.text}</p>${btn('closeTest', 'Zavřít', 'wide')}`
+const testCard = () => `<section class="save dirty"><h2>Zkouška blikání</h2>${test.text ? `<p>${test.text}</p>${test.taken ? `<p>Jakou barvou láhev blikla?</p><div class="row">${btn('white', 'Nastavenou', 'wide', 'false')}${btn('white', 'Bíle', 'wide', 'true')}</div>` : ''}${btn('closeTest', 'Zavřít', 'wide')}`
   : `<p class="testing"><span class="led" style="--c:${test.hex}"></span>Barva: ${test.name}</p><p class="dim">Mějte láhev na očích. <span id="blink">${progress(test)}</span></p>${btn('stopTest', test.stop ? 'Ukončování…' : 'Ukončit', 'wide', '', test.stop)}`}</section>`
 
 // ---- kalibrace ----
@@ -528,8 +547,19 @@ function nextStep() { scan.i++; if (scan.i === STEPS.length) { scan.done = true;
 const left = () => `Měření, zbývá ${Math.max(0, Math.ceil((scan.until - Date.now()) / 1000))} s`
 
 // ---- akce ----
+const stepsState = () => A && A.stepsState ? A.stepsState() : 'none'
+const readSteps = () => { if (stepsState() === 'on') A.steps(30) }
+/** Číslo zapsané s čárkou i tečkou. */
+const dec = v => { const t = String(v ?? '').trim().replace(',', '.'); return t === '' ? NaN : +t }
+/** Dnešní zápis má čas zápisu, starší den poledne. null = neplatný nebo budoucí den. */
+const stamp = d => { const now = Date.now(); if (!d || d === Core.dayKey(now)) return now; const t = +new Date(d + 'T12:00'); return t > 0 && t < now ? t : null }
+function addEntry(list, dayField, value) {
+  const ts = stamp(entry[dayField])
+  if (!ts) return toast('Zadejte dnešní nebo dřívější datum.')
+  S[list].push({ ts, ...value }); entry = {}; save(); draw()
+}
 const act = {
-  tab: t => { tab = t; if (t === 'lahev' && !applying) form = null; draw(); scrollTo(0, 0) },
+  tab: t => { tab = t; aimed = null; readSteps(); if (t === 'lahev' && !applying) form = null; draw(); scrollTo(0, 0) },
   scan: () => { found = {}; searched = true; A ? A.scan() : toast('Mimo telefon není Bluetooth dostupné.') },
   reconnect,
   pick: a => { S.bottle = { addr: a, name: found[a].name }; save(); wanted = true; A.connect(a) },
@@ -552,6 +582,15 @@ const act = {
   startStep,
   skipStep: () => { scan.skipped.push(scan.i); mark(`krok ${STEPS[scan.i][0]} vynechán`); nextStep() },
   cancelScan: () => { if (!scan.done) { stopStep(); mark('sken zrušen') } scan = null; draw() },
+  allowSteps: () => { stepsAsked = true; A.allowSteps() },
+  stepsSettings: () => A.stepsSettings(), readSteps,
+  addMove: () => { const v = Math.round(dec(entry.min)); v >= 1 && v <= 1440 ? addEntry('moves', 'moveDay', { min: v, kind: entry.kind || 'chuze' }) : toast('Zadejte délku od 1 do 1440 minut.') },
+  addWeight: () => { const v = Math.round(dec(entry.kg) * 10) / 10; v >= 20 && v <= 400 ? addEntry('weight', 'kgDay', { kg: v }) : toast('Zadejte váhu od 20 do 400 kg.') },
+  drop: v => { const [list, i] = v.split(':'); S[list].splice(+i, 1); save(); draw() },
+  more: () => { more += 20; draw() },
+  range: v => { range = +v; aimed = null; draw() },
+  table: v => { table = table === v ? null : v; draw() },
+  white: v => { S.white = v === 'true'; mark(`zkouška blikání: skutečná barva ${S.white ? 'bílá' : 'nastavená'}`); test = null; save(); draw() },
   update: () => A && A.update(),
   pinWidget: v => A && A.pinWidget(v),
   backup: () => A && A.saveData(Core.backup(S, Date.now()), `hladina-zaloha-${new Date().toISOString().slice(0, 10)}.json`),
@@ -587,6 +626,14 @@ document.addEventListener('change', e => {
   }
   const p = e.target.dataset.phone
   if (p) return setPhone(p, p === 'care' ? e.target.checked : +e.target.value)
+  const g = e.target.dataset.target
+  if (g) {
+    const [lo, hi] = { steps: [500, 100000], move: [1, 1440], weight: [20, 400] }[g], v = dec(e.target.value)
+    if (g === 'weight' && Number.isNaN(v) && !e.target.value.trim()) S.target.weight = null
+    else if (v >= lo && v <= hi) S.target[g] = g === 'weight' ? Math.round(v * 10) / 10 : Math.round(v)
+    else { toast(`Povolený rozsah je ${num(lo)} až ${num(hi)}.`); return draw() }
+    save(); return draw()
+  }
   const f = e.target.dataset.filter
   if (f === 'type') { S.filter = e.target.value ? { from: Date.now(), ...S.filter, type: e.target.value } : null; save(); return draw() }
   if (f === 'from') { const t = new Date(e.target.value + 'T00:00').getTime(); if (t > 0 && t <= Date.now()) { S.filter.from = t; save() } else toast('Zadejte dnešní nebo dřívější datum.'); return draw() }
@@ -595,7 +642,7 @@ document.addEventListener('change', e => {
   if (v >= lim[0] && v <= lim[1]) { S[k] = Math.round(v); save() } else toast(`Povolený rozsah je ${lim[0]} až ${lim[1]} ml.`)
   draw()
 })
-document.addEventListener('input', e => { if (e.target.id === 'stepMl' && draft && +e.target.value >= 0 && e.target.value !== '') draft.steps[draft.i].ml = +e.target.value })
+document.addEventListener('input', e => { const n = e.target.dataset.entry; if (n) entry[n] = e.target.value;  if (e.target.id === 'stepMl' && draft && +e.target.value >= 0 && e.target.value !== '') draft.steps[draft.i].ml = +e.target.value })
 
 // ---- vykreslení ----
 const btn = (a, text, cls = '', v = '', dis = false) => `<button class="${cls}" data-a="${a}" data-v="${esc(v)}"${dis ? ' disabled' : ''}>${text}</button>`
@@ -634,12 +681,17 @@ const TICK = '<svg viewBox="0 0 18 18" aria-hidden="true"><path d="m4.5 9.5 3 3 
 const isColor = (c, x) => !!c && x.rgb.every((v, i) => Math.abs(v - c[i]) < 0.02)
 const dots = (a, prefix, c) => `<div class="line"><span>Barva</span><span class="dim">${(COLORS.find(x => isColor(c, x)) || { name: 'Beze změny' }).name}</span></div>
   <div class="dots">${COLORS.map((x, k) => `<button data-a="${a}" data-v="${prefix}${k}" aria-label="${x.name}" aria-pressed="${isColor(c, x)}"><span class="led" style="--c:${x.hex}">${isColor(c, x) ? TICK : ''}</span></button>`).join('')}</div>`
+const WHITE = `<p class="dim">Láhev při zkoušce blikla bíle, barvu ani jas proto nastavit nejde. Úrovně se liší jen četností a oznámením.</p>`
+const colorsBack = () => btn('white', 'Znovu zobrazit barvy', 'wide', 'false')
+const UNSURE = '<p class="dim">Výrobce pro připomínku uvádí bílé světlo. Zda láhev barvu a jas změní, ukáže zkouška blikání.</p>'
 const pick = (k, text, options, value) => `<label>${text}<select data-cfg="${k}">${options.map(([v, n]) => `<option value="${v}"${v === value ? ' selected' : ''}>${n}</option>`).join('')}</select></label>`
 const EACH = m => m === 60 ? 'Každou hodinu' : m % 60 ? `Každých ${m} min` : `Každé ${m / 60} h`
 const every = (k, text, list) => `<label>${text}<select data-phone="${k}">${[0, ...list].map(m => `<option value="${m}"${m === S.phone[k] ? ' selected' : ''}>${m ? `${EACH(m)}` : 'Vypnuto'}</option>`).join('')}</select></label>`
 function settings() {
   const q = quiet(), byLevel = S.cfg && S.cfg.remind && S.cfg.plan
-  return `<section><h2>Měření</h2>${field('goal', 'Denní cíl (ml)')}${field('minDrink', 'Nejmenší napití (ml)')}<p class="dim">Menší doušky se sčítají, dokud této hodnoty nedosáhnou.</p>
+  return `<section><h2>Cíle</h2>${field('goal', 'Pití za den (ml)')}<label>Kroky za den<input type="number" inputmode="numeric" data-target="steps" value="${S.target.steps}"></label>
+      <label>Cvičení za den (min)<input type="number" inputmode="numeric" data-target="move" value="${S.target.move}"></label><label>Cílová váha (kg)<input type="text" inputmode="decimal" data-target="weight" value="${S.target.weight === null ? '' : one(S.target.weight)}" placeholder="–"></label></section>
+    <section><h2>Měření</h2>${field('minDrink', 'Nejmenší napití (ml)')}<p class="dim">Menší doušky se sčítají, dokud této hodnoty nedosáhnou.</p>
       ${state === 'on' ? btn('disconnect', 'Odpojit láhev', 'wide') : ''}</section>
     <section><h2>Na pozadí a oznámení</h2>${every('sync', 'Načítat z láhve', [15, 30, 60])}
       ${S.phone.sync ? `${byLevel ? '<p>Připomínky pití se řídí úrovněmi v záložce Láhev.</p>' : every('remind', 'Připomenout pití', [60, 90, 120, 180])}<label>Hlásit slabou baterii a filtr<input type="checkbox" data-phone="care"${S.phone.care ? ' checked' : ''}></label>
@@ -648,26 +700,26 @@ function settings() {
     <section><h2>Widget na ploše</h2><p class="dim">Ukazuje láhev a dnešní pití. ${S.phone.sync ? 'Obnovuje se při každém načtení z láhve.' : 'Obnovuje se jen při otevření aplikace, dokud je načítání na pozadí vypnuté.'}</p><p>Přidat na plochu:</p><div class="sizes">${['2×1', '2×2', '3×2', '4×1'].map(n => btn('pinWidget', n, '', n.replace('×', 'x'))).join('')}</div><p class="dim" style="margin:12px 0 0">Velikost jde potom upravit podržením prstu na widgetu.</p></section>
     <section><h2>Záloha</h2>${restored ? `<p>Záloha z ${new Date(restored.at).toLocaleDateString('cs-CZ')}, záznamů: ${num(restored.data.log.length)}, kalibrace: ${restored.data.cal ? 'ano' : 'ne'}. Nahradí všechna současná data.</p>
         <div class="row">${btn('restore', 'Obnovit', 'main wide')}${btn('dropBackup', 'Zrušit', 'wide')}</div>`
-      : `<p class="dim">Obsahuje záznamy, kalibraci a nastavení. Když je v telefonu zapnuté zálohování Google, ukládají se tato data i tam.</p>${btn('backup', 'Uložit zálohu', 'wide')}${btn('openBackup', 'Obnovit ze zálohy', 'wide')}`}</section>
+      : `<p class="dim">Obsahuje záznamy pití, pohyb, váhu, kalibraci a nastavení. Když je v telefonu zapnuté zálohování Google, ukládají se tato data i tam.</p>${btn('backup', 'Uložit zálohu', 'wide')}${btn('openBackup', 'Obnovit ze zálohy', 'wide')}`}</section>
     <section><h2>Aplikace</h2><p>Verze ${esc(A ? A.version() : 'náhled')}</p>${btn('update', 'Zkontrolovat aktualizaci', 'wide')}</section>`
 }
 let openLevel = null      // rozbalená úroveň
 function levels(c) {
   const now = Core.level(c.levels, behind(c)), q = quiet(c)
-  return `<p class="dim">Denní cíl je rozdělený rovnoměrně od ${hhmm(q.to)} do ${hhmm(q.from)}. Úroveň určuje, kolik do plánu chybí.</p>
+  return `<p class="dim">Denní cíl je rozdělený rovnoměrně od ${hhmm(q.to)} do ${hhmm(q.from)}. Úroveň určuje, kolik do plánu chybí.</p>${S.white ? WHITE : UNSURE}
     ${c.levels.map((l, i) => { const x = COLORS.find(x => isColor(l.color, x)), is = openLevel === i
-      return `<div class="level"><button class="head" data-a="openLevel" data-v="${i}" aria-expanded="${is}"><span class="led${l.every ? '' : ' off'}" style="--c:${x ? x.hex : `rgb(${l.color.map(v => v * 255).join()})`};opacity:${l.every ? .35 + .65 * l.bright : 1}"></span>
-        <span class="g">${i ? `Chybí ${num(l.behind)} ml` : 'Podle plánu'}${i === now ? '<span class="tag">Teď</span>' : ''}<span class="dim">${l.every ? `${EACH(l.every)}, jas ${l.bright * 100} %` : 'Bez blikání'}${l.note ? `<br>Oznámení ${EACH(l.note).toLowerCase()}` : ''}</span></span>${DOWN}</button>
+      return `<div class="level"><button class="head" data-a="openLevel" data-v="${i}" aria-expanded="${is}">${S.white ? '' : `<span class="led${l.every ? '' : ' off'}" style="--c:${x ? x.hex : `rgb(${l.color.map(v => v * 255).join()})`};opacity:${l.every ? .35 + .65 * l.bright : 1}"></span>`}
+        <span class="g">${i ? `Chybí ${num(l.behind)} ml` : 'Podle plánu'}${i === now ? '<span class="tag">Teď</span>' : ''}<span class="dim">${l.every ? `${EACH(l.every)}${S.white ? '' : `, jas ${l.bright * 100} %`}` : 'Bez blikání'}${l.note ? `<br>Oznámení ${EACH(l.note).toLowerCase()}` : ''}</span></span>${DOWN}</button>
       ${is ? `<div class="body">${i ? `<label>Chybí alespoň (ml)<input type="number" inputmode="numeric" data-level="${i}:behind" value="${l.behind}"></label>` : ''}
-        ${dots('levelColor', `${i}:`, l.color)}
+        ${S.white ? '' : dots('levelColor', `${i}:`, l.color)}
         <label>Jak často<select data-level="${i}:every">${[0, ...OFTEN].map(m => `<option value="${m}"${m === l.every ? ' selected' : ''}>${m ? `${EACH(m)}` : 'Neblikat'}</option>`).join('')}</select></label>
-        <div class="line">Jas</div>${seg(`level|${i}|bright`, [.25, .5, .75, 1].map(b => [b, `${b * 100} %`]), l.bright)}
+        ${S.white ? '' : `<div class="line">Jas</div>${seg(`level|${i}|bright`, [.25, .5, .75, 1].map(b => [b, `${b * 100} %`]), l.bright)}`}
         <label>Oznámení v telefonu<select data-level="${i}:note">${[0, ...NOTES].map(m => `<option value="${m}"${m === (l.note || 0) ? ' selected' : ''}>${m ? EACH(m) : 'Neposílat'}</option>`).join('')}</select></label>
         ${l.note ? seg(`level|${i}|loud`, [[false, 'Potichu'], [true, 'Se zvukem']], !!l.loud) : ''}
         ${testBtn(i)}
         ${i ? btn('dropLevel', 'Odebrat úroveň', 'wide', i) : ''}</div>` : ''}</div>` }).join('')}
-    ${c.levels.length < 5 ? btn('addLevel', 'Přidat úroveň', 'wide') : ''}
-    <p class="dim" style="margin:14px 0 0">Úroveň přepíná telefon při načtení z láhve, do té doby láhev bliká podle poslední. ${S.phone.sync ? `Na pozadí se načítá ${EACH(S.phone.sync).toLowerCase()}.` : 'Načítání na pozadí je vypnuté, zapíná se v Nastavení.'} Častější blikání a vyšší jas víc vybíjejí baterii.</p>
+    ${c.levels.length < 5 ? btn('addLevel', 'Přidat úroveň', 'wide') : ''}${S.white ? colorsBack() : ''}
+    <p class="dim" style="margin:14px 0 0">Úroveň přepíná telefon při načtení z láhve, do té doby láhev bliká podle poslední. ${S.phone.sync ? `Na pozadí se načítá ${EACH(S.phone.sync).toLowerCase()}.` : 'Načítání na pozadí je vypnuté, zapíná se v Nastavení.'} Častější blikání${S.white ? ' víc vybíjí' : ' a vyšší jas víc vybíjejí'} baterii.</p>
     ${c.levels.some(l => l.note) ? '<p class="dim" style="margin:10px 0 0">Oznámení přijde při přechodu do horší úrovně a potom opakovaně, dokud se nenapijete. V noci a po splnění cíle nechodí.</p>' : ''}`
 }
 function filter() {
@@ -677,12 +729,121 @@ function filter() {
     <p>${num(u.ml / 1000)} z ${num(u.limit / 1000)} l, ${num(u.days)}. den z 60.</p>${u.state === 'ok' ? '' : `<p class="bad">${u.state === 'soon' ? 'Brzy bude potřeba výměna.' : 'Filtr je na konci životnosti.'}</p>`}
     ${btn('newFilter', 'Filtr je právě vyměněný', 'wide')}` : ''}<p class="dim" style="margin:12px 0 0">Počítá se pití změřené láhví. Výrobce uvádí 94 l pro Essential, 151 l pro Advanced, nejdéle 2 měsíce.</p></section>`
 }
+// ---- pohyb a váha ----
+const one = v => v.toLocaleString('cs-CZ', { maximumFractionDigits: 1 })
+const signed = v => { const r = Math.round(v * 10) / 10; return (r > 0 ? '+' : r < 0 ? '−' : '') + one(Math.abs(r)) }
+const shortDay = t => Core.dayKey(t) === Core.dayKey(Date.now()) ? 'Dnes' : new Date(t).toLocaleDateString('cs-CZ', { day: 'numeric', month: 'numeric', year: 'numeric' })
+const minutes = () => S.moves.filter(x => day(x.ts) === day(Date.now())).reduce((a, x) => a + x.min, 0)
+const meter = (v, goal, what) => `<div class="bar" role="img" aria-label="${what}: splněno ${num(v / goal * 100)} %"><b style="width:${Math.min(100, v / goal * 100)}%"></b></div>`
+/** Souhrn na obrazovce Dnes, jen když je co ukázat. */
+function activity() {
+  const steps = S.steps[Core.dayKey(Date.now())]
+  if (steps === undefined && !S.moves.length) return ''
+  return `<section><h2>Pohyb</h2><ul class="week">${steps === undefined ? '' : `<li><span class="d">Kroky</span>${meter(steps, S.target.steps, 'Kroky')}<span class="n">${num(steps)}</span></li>`}
+    <li><span class="d">Cvičení</span>${meter(minutes(), S.target.move, 'Cvičení')}<span class="n">${num(minutes())} min</span></li></ul></section>`
+}
+const typed = (k, text, type, def = '') => `<label>${text}<input type="${type === 'dec' ? 'text' : type}"${type === 'date' ? ` max="${def}"` : ` inputmode="${type === 'dec' ? 'decimal' : 'numeric'}"`} data-entry="${k}" value="${esc(entry[k] ?? def)}"></label>`
+/** Záznamy od nejnovějšího i s pořadím v S. */
+const latest = list => S[list].map((x, i) => ({ ...x, i })).sort((a, b) => b.ts - a.ts || b.i - a.i)
+const rows = (list, text, n) => `<ul>${latest(list).slice(0, n).map(x => `<li><span class="g">${text(x)}</span><span class="dim">${shortDay(x.ts)}</span><button class="x" data-a="drop" data-v="${list}:${x.i}" aria-label="Smazat">×</button></li>`).join('')}</ul>`
+function stepsCard() {
+  const st = stepsState(), v = S.steps[Core.dayKey(Date.now())]
+  return `<section><h2>Kroky</h2>${st === 'none' ? '<p class="dim">Kroky lze načíst jen v telefonu s Androidem 14 a novějším.</p>'
+    : st === 'ask' ? `<p>Kroky počítá telefon a ukládá je do Health Connect. Hladina je jen čte a nikam neposílá.</p>${stepsAsked ? `<p class="dim">Čtení kroků není povolené.</p>${btn('stepsSettings', 'Otevřít povolení', 'main wide')}` : btn('allowSteps', 'Povolit čtení kroků', 'main wide')}`
+    : `${v === undefined ? '<p class="dim">Dnešní kroky zatím nejsou k dispozici. Telefon je může začít počítat až po povolení.</p>' : `<div class="fig">${num(v)} <small>z ${num(S.target.steps)}</small></div>${meter(v, S.target.steps, 'Kroky')}`}
+      ${stepsError ? '<p class="bad">Kroky se nepodařilo načíst.</p>' : ''}${stepsError || v === undefined ? btn('readSteps', 'Načíst znovu', 'wide') : ''}`}</section>`
+}
+
+// ---- grafy ----
+const CHARTS = {
+  water: { name: 'Pití', unit: 'ml', goal: () => S.goal, f: num },
+  steps: { name: 'Kroky', unit: 'kroků', goal: () => S.target.steps, f: num },
+  move: { name: 'Cvičení', unit: 'min', goal: () => S.target.move, f: num },
+  weight: { name: 'Váha', unit: 'kg', goal: () => S.target.weight, f: one, line: true },
+}
+const RANGES = [[7, '7 dní'], [30, '30 dní'], [91, '3 měsíce'], [364, 'Rok']]
+/** Delší období ukazuje průměr dne za týden. Dnešek není uzavřený, do průměrů nepatří (kromě váhy). */
+function points(what) {
+  const c = CHARTS[what], all = Core.series(S, what, range, Date.now()), closed = c.line ? all : all.slice(0, -1)
+  const weeks = range > (c.line ? 91 : 30)
+  return { closed, weeks, list: weeks ? Core.weekly(c.line ? all : [...closed, { ...all.at(-1), v: null }]) : all }
+}
+const dm = d => new Date(d + 'T12:00').toLocaleDateString('cs-CZ', { day: 'numeric', month: 'numeric' })
+function readout(what, p) {
+  const c = CHARTS[what], goal = c.goal(), x = aimed && aimed.what === what && p.list[aimed.i]
+  if (x) return `<b>${x.v === null ? 'Bez údaje' : `${c.f(x.v)} ${c.unit}`}</b><br><span class="dim">${p.weeks ? `Průměr, týden od ${dm(x.day)}` : shortDay(x.day + 'T12:00')}</span>`
+  const s = Core.stats(p.closed, c.line ? 0 : goal)
+  if (c.line) { const v = p.closed.filter(x => x.v !== null); return `<b>${one(v.at(-1).v)} kg</b><br><span class="dim">${s.change === null ? 'Změna se zobrazí po dalším vážení.' : `Změna za období ${signed(s.change)} kg`}</span>` }
+  return s.n ? `<b>${c.f(s.mean)} ${c.unit}</b><br><span class="dim">Průměr bez dneška, cíl splněn ${s.hit} z ${s.n} dní</span>` : '<span class="dim">Průměr se zobrazí po prvním celém dni.</span>'
+}
+const BOX = { w: 338, h: 172, l: 50, r: 4, t: 14, b: 24 }
+function chart(what) {
+  const c = CHARTS[what], p = points(what), list = p.list, vs = list.filter(x => x.v !== null).map(x => x.v), goal = c.goal()
+  if (!vs.length) return `<section><h2>${c.name}</h2><p class="dim">V tomto období nejsou žádné údaje.</p></section>`
+  const lo = Math.min(...vs), hi = Math.max(...vs), near = goal && (!c.line || goal > lo - 5 && goal < hi + 5) // vzdálený cíl by křivku váhy zploštil
+  const s = Core.scale(near ? Math.min(lo, goal) : lo, near ? Math.max(hi, goal) : hi, !c.line)
+  const { w, h, l, r, t, b } = BOX, slot = (w - l - r) / list.length, y = v => h - b - (v - s.lo) / (s.hi - s.lo) * (h - t - b), x = i => l + (i + .5) * slot, n1 = v => +v.toFixed(1)
+  const label = d => range === 7 ? new Date(d + 'T12:00').toLocaleDateString('cs-CZ', { weekday: 'short' }) : range === 364 ? new Date(d + 'T12:00').toLocaleDateString('cs-CZ', { month: 'short' }) : dm(d)
+  const step = range === 7 ? 1 : Math.ceil(list.length / 5), shownX = list.map((_, i) => i).filter(i => (list.length - 1 - i) % step === 0 && x(i) > l + 14)
+  const known = list.map((v, i) => [i, v.v]).filter(v => v[1] !== null)
+  const marks = c.line ? `<path d="M${known.map(([i, v]) => `${n1(x(i))} ${n1(y(v))}`).join('L')}" fill="none" stroke="var(--water)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>
+      ${known.slice(known.length > 31 ? -1 : 0).map(([i, v]) => `<circle cx="${n1(x(i))}" cy="${n1(y(v))}" r="4" fill="var(--water)" stroke="var(--card)" stroke-width="2" paint-order="stroke"/>`).join('')}`
+    : known.filter(([, v]) => v > 0).map(([i, v]) => { const bw = Math.min(24, slot - 2), top = y(v), k = Math.min(4, bw / 2, y(0) - top), a = x(i) - bw / 2
+      return `<path d="M${n1(a)} ${n1(y(0))}V${n1(top + k)}q0 ${n1(-k)} ${n1(k)} ${n1(-k)}h${n1(bw - 2 * k)}q${n1(k)} 0 ${n1(k)} ${n1(k)}V${n1(y(0))}Z" fill="var(--water)"/>` }).join('')
+  const hit = aimed && aimed.what === what ? aimed.i : -1, hw = Math.max(slot, 4)
+  return `<section><div class="row top"><h2>${c.name}</h2>${near ? `<span class="dim key">Cíl ${c.f(goal)}</span>` : ''}</div><p class="read" id="read-${what}" aria-live="polite">${readout(what, p)}</p>
+    <svg class="chart" viewBox="0 0 ${w} ${h}" data-chart="${what}" tabindex="0" role="img" aria-label="${c.name}, graf. Hodnoty jsou i v seznamu pod grafem.">
+      ${s.ticks.map(v => `<line class="grid" x1="${l}" x2="${w - r}" y1="${n1(y(v))}" y2="${n1(y(v))}"/><text x="${l - 6}" y="${n1(y(v) + 4)}" text-anchor="end">${v.toLocaleString('cs-CZ')}</text>`).join('')}
+      <rect class="hit" y="${t}" height="${h - t - b}" width="${n1(hw)}" x="${n1(hit < 0 ? -99 : x(hit) - hw / 2)}" rx="3"/>
+      ${c.line ? '' : marks}${near ? `<line class="goal" x1="${l}" x2="${w - r}" y1="${n1(y(goal))}" y2="${n1(y(goal))}"/>` : ''}${c.line ? marks : ''}
+      ${shownX.map(i => `<text x="${x(i) > w - 22 ? w - 1 : n1(x(i))}" y="${h - 6}" text-anchor="${x(i) > w - 22 ? 'end' : 'middle'}">${label(list[i].day)}</text>`).join('')}</svg>
+    ${btn('table', table === what ? 'Skrýt hodnoty' : 'Zobrazit hodnoty', 'wide', what)}
+    ${table === what ? `<ul>${[...list].reverse().filter(v => v.v !== null).map(v => `<li><span class="g dim">${p.weeks ? `Týden od ${dm(v.day)}` : shortDay(v.day + 'T12:00')}</span><span class="n">${c.f(v.v)} ${c.unit}</span></li>`).join('')}</ul>` : ''}</section>`
+}
+/** Vybere sloupec, překreslí jen čtení a zvýraznění. */
+function aim(svg, i) {
+  const what = svg.dataset.chart, p = points(what), slot = (BOX.w - BOX.l - BOX.r) / p.list.length, hw = Math.max(slot, 4)
+  aimed = { what, i: Math.min(p.list.length - 1, Math.max(0, i)) }
+  for (const k of Object.keys(CHARTS)) {
+    const s = document.querySelector(`[data-chart=${k}]`); if (!s) continue
+    s.querySelector('.hit').setAttribute('x', k === what ? BOX.l + (aimed.i + .5) * slot - hw / 2 : -99)
+    $('read-' + k).innerHTML = readout(k, points(k))
+  }
+}
+const point = e => {
+  const svg = e.target.closest('[data-chart]'); if (!svg || e.type === 'pointermove' && e.pointerType === 'mouse' && !e.buttons) return
+  const r = svg.getBoundingClientRect(), n = points(svg.dataset.chart).list.length
+  aim(svg, Math.floor(((e.clientX - r.left) / r.width * BOX.w - BOX.l) / ((BOX.w - BOX.l - BOX.r) / n)))
+}
+document.addEventListener('pointerdown', point)
+document.addEventListener('pointermove', point)
+document.addEventListener('keydown', e => {
+  const svg = e.target.closest && e.target.closest('[data-chart]'), d = { ArrowLeft: -1, ArrowRight: 1 }[e.key]; if (!svg || !d) return
+  e.preventDefault(); const n = points(svg.dataset.chart).list.length
+  aim(svg, (aimed && aimed.what === svg.dataset.chart ? aimed.i : d > 0 ? -1 : n) + d)
+})
+
 const views = {
+  pohyb() {
+    const today = Core.dayKey(Date.now()), sum = minutes(), w = latest('weight'), left = w.length && S.target.weight !== null ? S.target.weight - w[0].kg : null
+    return stepsCard() + `<section><h2>Cvičení</h2><div class="fig">${num(sum)} <small>z ${num(S.target.move)} min dnes</small></div>${meter(sum, S.target.move, 'Cvičení')}
+      <label>Druh<select data-entry="kind">${Object.entries(Core.MOVES).map(([k, v]) => `<option value="${k}"${k === (entry.kind || 'chuze') ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
+      ${typed('min', 'Délka (min)', 'number')}${typed('moveDay', 'Den', 'date', today)}${btn('addMove', 'Přidat cvičení', 'main wide')}
+      ${rows('moves', x => `${Core.MOVES[x.kind]}, ${num(x.min)} min`, more)}${S.moves.length > more ? btn('more', 'Zobrazit starší', 'wide') : ''}</section>
+      <section><h2>Váha</h2>${w.length ? `<div class="fig">${one(w[0].kg)} <small>kg</small></div><p class="dim">${[w[1] && `Od předchozího vážení ${signed(w[0].kg - w[1].kg)} kg.`, left !== null && (Math.abs(left) < .05 ? 'Cílová váha je dosažená.' : `Do cíle ${signed(left)} kg.`)].filter(Boolean).join(' ')}</p>` : ''}
+      ${typed('kg', 'Váha (kg)', 'dec')}${typed('kgDay', 'Den', 'date', today)}${btn('addWeight', 'Zapsat váhu', 'main wide')}
+      ${rows('weight', x => `${one(x.kg)} kg`, more)}${S.weight.length > more ? btn('more', 'Zobrazit starší', 'wide') : ''}</section>
+      <section><h2>Cíle</h2><p class="dim">Denní cíle a cílová váha se mění v Nastavení.</p>${btn('tab', 'Upravit cíle', 'wide', 'dia')}</section>`
+  },
+  grafy() {
+    return `<div class="seg" role="group" aria-label="Období">${RANGES.map(([v, n]) => `<button data-a="range" data-v="${v}" aria-pressed="${v === range}">${n}</button>`).join('')}</div>
+      ${Object.keys(CHARTS).map(chart).join('')}<p class="dim">Klepnutím do grafu se zobrazí hodnota dne.${range > 30 ? ' Sloupce ukazují průměr dne za týden.' : ''}</p>`
+  },
   lahev() {
     const c = shown(), every = EVERY.includes(c.every) ? EVERY : [...EVERY, c.every].sort((a, b) => a - b)
     return connection() + `<section><h2>Připomínky pití</h2>
       ${seg('cfg|style', [['off', 'Vypnuto'], ['one', 'Stejné'], ['plan', 'Podle plánu']], !c.remind ? 'off' : c.plan ? 'plan' : 'one')}
-      ${c.remind && c.plan ? levels(c) : c.remind ? `${dots('color', '', c.color)}${testBtn('')}
+      ${c.remind && c.plan ? levels(c) : c.remind ? `${S.white ? WHITE + colorsBack() : dots('color', '', c.color) + UNSURE}${testBtn('')}
       ${pick('every', 'Jak často', every.map(m => [m, `${EACH(m)}`]), c.every)}
       <div class="line">Interval</div>${seg('cfg|mode', [[2, 'Přizpůsobený'], [1, 'Pevný']], c.mode)}<p class="dim">Přizpůsobený používá aplikace LARQ, láhev si ho může upravit. Pevný má blikat stále stejně často.</p>` : '<p class="dim">Láhev nebude připomínat pití.</p>'}</section>
       <section><h2>Noční klid</h2>${seg('cfg|night', [['off', 'Nikdy'], ['auto', 'V noci'], ['on', 'Stále']], c.night)}
@@ -695,6 +856,7 @@ const views = {
       ${cleaning() ? btn('clean', 'Zastavit čištění', 'wide', 3, state !== 'on') : `<p class="dim">Víčko musí být našroubované na láhvi.</p>
         <div class="row">${btn('clean', 'Běžné', 'wide', 1, state !== 'on')}${btn('clean', 'Důkladné', 'wide', 2, state !== 'on')}</div>`}</section>
       ${filter()}
+      <section><h2>Kalibrace</h2><p>${S.cal ? `Platná od ${new Date(S.cal.at).toLocaleDateString('cs-CZ')}.` : 'Láhev není zkalibrovaná.'}</p>${btn('tab', S.cal ? 'Zobrazit kalibraci' : 'Přejít na kalibraci', 'wide', 'kal')}</section>
       <section><h2>Firmware</h2><p>${S.fw ? `Verze ${esc(S.fw)}` : 'Verze se zobrazí po připojení.'}</p><p class="dim" style="margin:0">Aktualizaci firmwaru umí jen aplikace LARQ. Nastavení, které se při ní ztratí, Hladina po připojení obnoví.</p></section>`
   },
   dnes() {
@@ -708,6 +870,7 @@ const views = {
       <div class="bar" role="img" aria-label="Splněno ${num(sum / S.goal * 100)} %, plán na tuto dobu ${num(plan / S.goal * 100)} %"><b style="width:${Math.min(100, sum / S.goal * 100)}%"></b>${plan > 0 && plan < S.goal ? `<i style="left:${plan / S.goal * 100}%"></i>` : ''}</div><p class="dim">${S.cal && S.level !== null ? `V láhvi ${num(S.level)} ml, měřeno ${day(S.levelAt) === day(Date.now()) ? '' : new Date(S.levelAt).toLocaleDateString('cs-CZ') + ' '}${clock(S.levelAt)}` : 'Hladina se zobrazí po kalibraci.'}</p><p class="dim" style="margin:0">${late >= 10 ? `Do plánu chybí ${num(late)} ml.` : 'Pití odpovídá plánu.'}</p></div></section>
       ${S.cal ? '' : `<section><h2>Láhev není zkalibrovaná</h2><p class="dim">Bez kalibrace lze pití zapisovat jen ručně.</p>${btn('tab', 'Přejít na kalibraci', 'wide', 'kal')}</section>`}
       ${worn ? `<section><h2>Filtr</h2><p>${worn}</p>${btn('tab', 'Zobrazit filtr', 'wide', 'lahev')}</section>` : ''}
+      ${activity()}
       <section><h2>Záznamy</h2><ul>${items.map(x => `<li><time class="dim">${clock(x.ts)}</time><span class="g">${num(x.ml)} ml${x.kind ? `, ${Core.KINDS[x.kind][0].toLowerCase()}` : ''}</span><button class="x" data-a="del" data-v="${x.i}" aria-label="Smazat">×</button></li>`).join('') || '<li class="dim">Dnes zatím žádný záznam.</li>'}</ul>
       <label>Nápoj<select id="addKind">${Object.entries(Core.KINDS).map(([k, v]) => `<option value="${k}">${v[0]}</option>`).join('')}</select></label>
       <label>Ruční zápis (ml)<input type="number" inputmode="numeric" id="addMl" value="250"></label>${btn('add', 'Přidat', 'wide')}<p class="dim" style="margin:12px 0 0">Alkohol se do denního cíle nepočítá.</p></section>
@@ -753,10 +916,12 @@ const views = {
 function draw() {
   if (BG) return
   head()
+  const typing = document.activeElement && document.activeElement.dataset.entry // překreslení nesmí přerušit psaní
   $('view').innerHTML = views[tab]()
-  $('nav').innerHTML = [['dnes', 'Dnes', '<path d="M12 3s6.5 7 6.5 11.5a6.5 6.5 0 0 1-13 0C5.5 10 12 3 12 3Z"/>'], ['lahev', 'Láhev', '<path d="M10 3h4v3h-4zM8.500 6h7A1.500 1.500 0 0 1 17 7.500V19a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V7.500A1.500 1.500 0 0 1 8.500 6ZM7 12h10"/>'],
-    ['kal', 'Kalibrace', '<path d="M8 3h8v18H8zM8 7h3M8 11h4M8 15h3"/>'], ['dia', 'Nastavení', '<path d="M4 8h9M19 8h1M4 16h1M11 16h9"/><circle cx="16" cy="8" r="2.500"/><circle cx="8" cy="16" r="2.500"/>']]
-    .map(([t, n, d]) => `<button data-a="tab" data-v="${t}" aria-current="${t === tab}"><span><svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg></span>${n}</button>`).join('')
+  if (typing) { const el = document.querySelector(`[data-entry=${typing}]`); if (el) el.focus() }
+  $('nav').innerHTML = [['dnes', 'Dnes', '<path d="M12 3s6.5 7 6.5 11.5a6.5 6.5 0 0 1-13 0C5.5 10 12 3 12 3Z"/>'], ['pohyb', 'Pohyb', '<path d="M3 12h4l3-7 4 14 3-7h4"/>'], ['grafy', 'Grafy', '<path d="M5 20v-7M12 20V5M19 20v-10"/>'], ['lahev', 'Láhev', '<path d="M10 3h4v3h-4zM8.500 6h7A1.500 1.500 0 0 1 17 7.500V19a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V7.500A1.500 1.500 0 0 1 8.500 6ZM7 12h10"/>'],
+    ['dia', 'Nastavení', '<path d="M4 8h9M19 8h1M4 16h1M11 16h9"/><circle cx="16" cy="8" r="2.500"/><circle cx="8" cy="16" r="2.500"/>']]
+    .map(([t, n, d]) => `<button data-a="tab" data-v="${t}" aria-current="${t === (tab === 'kal' ? 'lahev' : tab)}"><span><svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg></span>${n}</button>`).join('')
 }
 if (BG) {
   if (S.bottle) { A.waitFor(S.bottle.addr, S.bottle.name || ''); setTimeout(() => { if (state !== 'on') finish(false) }, 45000) }
@@ -765,6 +930,7 @@ if (BG) {
 else {
   draw()
   if (A) A.schedule(S.phone.sync)
+  readSteps()
   if (S.bottle && A) reconnect()
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
@@ -774,7 +940,7 @@ else {
       return
     }
     if (state === 'off') load()
-    draw()
+    draw(); readSteps()
     if (S.bottle && A && state === 'off' && !scanning) reconnect()
   })
 }

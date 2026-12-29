@@ -173,6 +173,10 @@ const Core = (() => {
         ...(levels.length ? { plan: !!c.plan, levels, ...(c.plain ? { plain: true } : {}) } : {}) } : null,
       filter: f && Object.hasOwn(FILTERS, f.type) && n(f.from, 1, T, 0) ? { type: f.type, from: f.from } : null,
       phone: { sync: n(p.sync, 0, 1440, 0), remind: n(p.remind, 0, 1440, 0), care: !!p.care },
+      steps: mergeSteps({}, d.steps && typeof d.steps === 'object' ? d.steps : {}), white: !!d.white,
+      moves: arr(d.moves).filter(x => x && n(x.ts, 1, T, 0) && n(x.min, 1, 1440, 0)).map(x => ({ ts: x.ts, min: x.min, kind: Object.hasOwn(MOVES, x.kind) ? x.kind : 'jine' })),
+      weight: arr(d.weight).filter(x => x && n(x.ts, 1, T, 0) && n(x.kg, 20, 400, 0)).map(x => ({ ts: x.ts, kg: x.kg })),
+      target: { steps: n(d.target && d.target.steps, 500, 100000, 8000), move: n(d.target && d.target.move, 1, 1440, 30), weight: n(d.target && d.target.weight, 20, 400, null) },
     }
     return { at: n(b.at, 0, T, 0), data }
   }
@@ -409,13 +413,65 @@ const Core = (() => {
     return [0, capacity, ...[1, 2, 3, 4, 5].map(i => capacity - i * s)].filter((v, i) => i < 2 || v > s / 2)
   }
 
+  /** Místní den jako RRRR-MM-DD. */
+  function dayKey(t) { const d = new Date(t), two = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}` }
+
   /** Údaje pro widget na ploše. Den je místní, aby widget sám poznal půlnoc. */
   function summary(S, now) {
-    const d = new Date(now), two = n => String(n).padStart(2, '0'), known = S.cal && S.level !== null
-    return { day: `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`, ml: Math.round(total(S.log, now)), goal: S.goal, capacity: S.capacity,
-      ...(known ? { level: Math.round(S.level), at: S.levelAt } : {}) }
+    const known = S.cal && S.level !== null
+    return { day: dayKey(now), ml: Math.round(total(S.log, now)), goal: S.goal, capacity: S.capacity, ...(known ? { level: Math.round(S.level), at: S.levelAt } : {}) }
   }
 
-  return { LOG_LIMIT, bytes, median, fields, proto, request, command, response, toBottle, toLocal, wanted, current, same, planned, level, effective, KINDS, counted, total, inside, notices, backup, restore, FILTERS, filterUse, summary, signals, drifts, rank, curve, toMl, plausible, error, settle, step, plan }
+  // ---- pohyb, váha a grafy ----
+  const MOVES = { chuze: 'Chůze', beh: 'Běh', kolo: 'Kolo', plavani: 'Plavání', posilovani: 'Posilování', joga: 'Jóga', jine: 'Jiné' }
+  /** Posledních n dní včetně dneška, poledne kvůli změně času. */
+  const lastDays = (n, now) => Array.from({ length: n }, (_, i) => { const d = new Date(now); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() - (n - 1 - i)); return d })
+  /**
+   * Denní hodnoty veličiny water (ml), steps, move (min) nebo weight (kg). v = null znamená, že údaj není:
+   * den před prvním záznamem, kroky bez měření, den bez vážení. Tyto dny se nepočítají ani do průměru.
+   */
+  function series(S, what, n, now) {
+    const groups = new Map(), list = { water: S.log, move: S.moves, weight: S.weight }[what]
+    if (list) for (const x of [...list].sort((a, b) => a.ts - b.ts)) {
+      const k = dayKey(x.ts), v = what === 'water' ? counted(x) : what === 'move' ? x.min : x.kg
+      groups.set(k, what === 'weight' ? v : (groups.get(k) || 0) + v)
+    }
+    const first = [...groups.keys()].sort()[0]
+    return lastDays(n, now).map(d => {
+      const day = dayKey(d)
+      return { day, v: what === 'steps' ? S.steps[day] ?? null : groups.get(day) ?? (what !== 'weight' && first && day > first ? 0 : null) }
+    })
+  }
+  /** Průměr dne za každých sedm dní, day = první den týdne. */
+  function weekly(list) {
+    const out = []
+    for (let i = 0; i < list.length; i += 7) {
+      const vs = list.slice(i, i + 7).filter(x => x.v !== null).map(x => x.v)
+      out.push({ day: list[i].day, v: vs.length ? vs.reduce((a, b) => a + b, 0) / vs.length : null })
+    }
+    return out
+  }
+  /** Souhrn dní s údajem: počet, průměr, dny se splněným cílem a změna od prvního k poslednímu. */
+  function stats(list, goal) {
+    const vs = list.filter(x => x.v !== null).map(x => x.v)
+    return { n: vs.length, mean: vs.length ? vs.reduce((a, b) => a + b, 0) / vs.length : null, hit: goal ? vs.filter(v => v >= goal).length : 0, change: vs.length > 1 ? vs.at(-1) - vs[0] : null }
+  }
+  /** Osa grafu: kulaté kroky, nejvýš čtyři. Od nuly, jen u váhy kolem naměřených hodnot. */
+  function scale(lo, hi, zero = true) {
+    if (zero) lo = 0
+    if (hi - lo < 1e-9) hi = lo + 1
+    const raw = (hi - lo) / 3, p = 10 ** Math.floor(Math.log10(raw)), step = [1, 2, 2.5, 5, 10].map(k => k * p).find(k => k >= raw - 1e-9)
+    const a = Math.floor(lo / step + 1e-9) * step, b = Math.ceil(hi / step - 1e-9) * step, ticks = []
+    for (let i = 0; a + i * step <= b + step / 1e6; i++) ticks.push(+(a + i * step).toFixed(6))
+    return { lo: a, hi: ticks.at(-1), ticks }
+  }
+  /** Nové denní součty kroků z telefonu. Dny bez údaje nechá, jak byly, a drží nejvýš 400 dní. */
+  function mergeSteps(old, days) {
+    const all = { ...old }
+    for (const [k, v] of Object.entries(days)) if (/^\d{4}-\d\d-\d\d$/.test(k) && Number.isFinite(v) && v >= 0 && v < 1e6) all[k] = Math.round(v)
+    return Object.fromEntries(Object.entries(all).sort(([a], [b]) => a < b ? -1 : 1).slice(-400))
+  }
+
+  return { LOG_LIMIT, bytes, median, fields, proto, request, command, response, toBottle, toLocal, wanted, current, same, planned, level, effective, KINDS, counted, total, inside, notices, backup, restore, FILTERS, filterUse, dayKey, summary, MOVES, series, weekly, stats, scale, mergeSteps, signals, drifts, rank, curve, toMl, plausible, error, settle, step, plan }
 })()
 if (typeof module !== 'undefined') module.exports = Core

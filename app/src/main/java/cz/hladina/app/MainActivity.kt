@@ -24,6 +24,7 @@ private const val SAVE_REPORT = 2
 private const val SAVE_DATA = 3
 private const val OPEN_DATA = 4
 private const val ASK_NOTICES = 5
+private const val ASK_STEPS = 6
 
 class MainActivity : Activity() {
     private lateinit var ui: WebView
@@ -94,6 +95,7 @@ class MainActivity : Activity() {
 
     override fun onRequestPermissionsResult(code: Int, names: Array<String>, results: IntArray) {
         if (code == ASK_NOTICES) return send(JSONObject().put("t", "notices").put("on", Notices.enabled(this)))
+        if (code == ASK_STEPS) return readSteps(30)
         if (code != ASK_BLUETOOTH) return
         if (results.isNotEmpty() && results.all { it == PackageManager.PERMISSION_GRANTED }) allowed()
         else send(JSONObject().put("t", "state").put("s", "off").put("stop", true).put("error", "Bez oprávnění Zařízení v okolí nelze láhev najít."))
@@ -115,6 +117,8 @@ class MainActivity : Activity() {
             }
         }
     }
+
+    private fun readSteps(days: Int) = Steps.read(this, days) { send(it) }
 
     private fun larqApks(): List<String> {
         val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
@@ -161,6 +165,15 @@ class MainActivity : Activity() {
         @JavascriptInterface fun scan() = runOnUiThread { withBluetooth { ble.startScan() } }
         @JavascriptInterface override fun waitFor(address: String, name: String) = runOnUiThread { withBluetooth { ble.waitFor(address, name) } }
         @JavascriptInterface fun stopScan() = runOnUiThread { ble.stopScan() }
+        @JavascriptInterface fun stepsState(): String = Steps.state(this@MainActivity)
+        @JavascriptInterface fun steps(days: Int) = runOnUiThread { readSteps(days) }
+        /** Vyžádá čtení kroků, výsledek přijde jako událost steps. */
+        @JavascriptInterface fun allowSteps() = runOnUiThread { if (Steps.state(this@MainActivity) == "ask") requestPermissions(arrayOf(Steps.PERMISSION), ASK_STEPS) else readSteps(30) }
+        /** Po odmítnutí Android dotaz znovu neukáže, povolit jde jen v jeho nastavení. */
+        @JavascriptInterface fun stepsSettings() = runOnUiThread {
+            runCatching { startActivity(Intent("android.health.connect.action.MANAGE_HEALTH_PERMISSIONS").putExtra(Intent.EXTRA_PACKAGE_NAME, packageName)) }
+                .onFailure { say("Povolení je v nastavení telefonu, část Health Connect.") }
+        }
         @JavascriptInterface fun update() = Updater.run(this@MainActivity)
         @JavascriptInterface fun save(text: String, larq: Boolean) = runOnUiThread {
             report = text

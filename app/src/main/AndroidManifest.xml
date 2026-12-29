@@ -6,6 +6,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.health.READ_STEPS" />
+    <!-- Kroky ve widgetu se zavřenou aplikací. -->
+    <uses-permission android:name="android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND" />
     <uses-feature android:name="android.hardware.bluetooth_le" android:required="true" />
     <queries>
         <intent>
@@ -46,6 +48,27 @@
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget41" />
         </receiver>
+        <receiver android:name="cz.hladina.app.StepsWidget21" android:exported="false" android:label="@string/widget_kroky21_name">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_kroky21" />
+        </receiver>
+        <receiver android:name="cz.hladina.app.StepsWidget22" android:exported="false" android:label="@string/widget_kroky22_name">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_kroky22" />
+        </receiver>
+        <receiver android:name="cz.hladina.app.BothWidget21" android:exported="false" android:label="@string/widget_oboji21_name">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_oboji21" />
+        </receiver>
+        <receiver android:name="cz.hladina.app.BothWidget32" android:exported="false" android:label="@string/widget_oboji32_name">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_oboji32" />
+        </receiver>
+        <receiver android:name="cz.hladina.app.BothWidget41" android:exported="false" android:label="@string/widget_oboji41_name">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_oboji41" />
+        </receiver>
+        <receiver android:name="cz.hladina.app.Presence" android:exported="false" />
         <receiver android:name="cz.hladina.app.InstallResult" android:exported="false" />
     </application>
 </manifest>

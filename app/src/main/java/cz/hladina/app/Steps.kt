@@ -21,6 +21,8 @@ import java.time.Period
  */
 object Steps {
     const val PERMISSION = "android.permission.health.READ_STEPS"
+    /** Čtení se zavřenou aplikací kvůli widgetu. Má ho Android 15 a novější, čtrnáctka jen po aktualizaci systému. */
+    const val BACKGROUND = "android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND"
 
     /** none = telefon to neumí, ask = chybí povolení, on = lze číst. */
     fun state(ctx: Context) = when {
@@ -28,6 +30,16 @@ object Steps {
         ctx.checkSelfPermission(PERMISSION) == PackageManager.PERMISSION_GRANTED -> "on"
         else -> "ask"
     }
+
+    /** Čtení se zavřenou aplikací: none = telefon to neumí, ask = chybí povolení, on = lze číst. */
+    fun background(ctx: Context) = when {
+        state(ctx) == "none" || runCatching { ctx.packageManager.getPermissionInfo(BACKGROUND, 0) }.isFailure -> "none"
+        ctx.checkSelfPermission(BACKGROUND) == PackageManager.PERMISSION_GRANTED -> "on"
+        else -> "ask"
+    }
+
+    /** Povolení, která ještě chybí a telefon je zná. */
+    fun missing(ctx: Context) = listOfNotNull(PERMISSION.takeIf { state(ctx) == "ask" }, BACKGROUND.takeIf { background(ctx) == "ask" }).toTypedArray()
 
     /** Posledních [days] dní včetně dneška. Výsledek: {t: steps, days: {RRRR-MM-DD: počet}}, dny bez údaje chybí. */
     fun read(ctx: Context, days: Int, done: (JSONObject) -> Unit) {
@@ -47,6 +59,7 @@ object Steps {
                 override fun onResult(result: List<AggregateRecordsGroupedByPeriodResponse<Long>>) {
                     val out = JSONObject()
                     for (r in result) r.get(StepsRecord.STEPS_COUNT_TOTAL)?.let { out.put(r.startTime.toLocalDate().toString(), it) }
+                    Widget.steps(ctx, out.optLong(LocalDate.now().toString(), -1).takeIf { it >= 0 })
                     done(event().put("state", "on").put("days", out))
                 }
                 override fun onError(e: HealthConnectException) = done(event().put("error", "${e.message}"))

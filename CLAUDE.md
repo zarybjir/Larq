@@ -12,7 +12,8 @@ Aplikace pro Android, která měří pití z láhve LARQ PureVis 2 vlastní kali
 # Struktura
 - `app/src/main/assets/core.js`: všechny výpočty, bez závislosti na telefonu. Každá změna má mít test.
 - `app/src/main/assets/index.html`: obrazovky a stav `S`. V telefonu se ukládá do `data.json` (`Android.load/store`), v prohlížeči do localStorage.
-- `Steps.kt`: denní součty kroků z Health Connect, jen čtení a jen při otevřené aplikaci.
+- `Presence.kt`: čekání na láhev se zavřenou aplikací (hledání podle názvu v čipu Bluetooth), při nálezu spustí `SyncJob.now`. Po načtení má odstup podle zvoleného intervalu, po nezdaru 5 minut. V nočním klidu stojí hledání i `SyncJob` (`Presence.rest`).
+- `Steps.kt`: denní součty kroků z Health Connect, jen čtení. Se zavřenou aplikací jen pro widget a s povolením `BACKGROUND` (Android 15, část čtrnáctek).
 - `Record.kt`: průběžný záznam do souboru `scan.jsonl`.
 - `nastroje/rozbor.js`: rozbor záznamu, výpočty bere z `core.js`.
 - `Ble.kt`: Bluetooth. `Bridge.kt`: společný most `Android.*`, uložení dat a oznámení. `MainActivity.kt`: obrazovka. `SyncJob.kt`: tatáž stránka na pozadí (`BG`), končí voláním `finish`. Události z telefonu jdou do `event_()`. `Updater.kt`: aktualizace z Releases.
@@ -33,15 +34,16 @@ Aplikace pro Android, která měří pití z láhve LARQ PureVis 2 vlastní kali
 - Měření se spouštěčem 0 vyvolala aplikace dotazem, do pití se nepočítají.
 - `Core.signals` a `Core.rank` používá už jen `nastroje/rozbor.js`.
 - Úrovně podle plánu: `S.cfg` drží přání s úrovněmi, do láhve jde vždy jen `Core.effective` pro aktuální skluz.
-- Widget (`Widget.kt`) nic nepočítá, čísla mu při uložení předá `Core.summary`. Sám řeší jen půlnoc.
+- Widget (`Widget.kt`) nic nepočítá, pití mu při uložení předá `Core.summary`, kroky `Steps`. Druh určuje `Widget.kind`, ukázky v nabídce jsou `widget_nahled*.xml`. Sám řeší jen půlnoc.
 - Nové pole v `S` patří i do `Core.restore`, jinak se při obnově ze zálohy ztratí.
 - Dny bez údaje mají v `Core.series` hodnotu null, ne 0. Do průměrů se nepočítají, stejně jako neuzavřený dnešek.
+- `Core.usual` je jen kontrola kalibrace (láhev 680 ml), do výpočtu objemu nevstupuje. `S.cal.kept` = uživatel odlišné body přijal.
 - `S.white` = uživatel při zkoušce potvrdil bílé bliknutí, volba barvy a jasu se skrývá.
 - Změna podpisu APK znamená odinstalaci, předtím je potřeba uložit zálohu.
 
 # Diagnostika
 `hladina-diagnostika.zip` (tlačítko Uložit diagnostiku) rozebere `nastroje/rozbor.js`. Obsah:
-- `scan.jsonl` a `scan-starsi.jsonl`: jedna událost na řádek, `ts` je čas v ms. Typy `t`: `start`, `adv` (reklamní paket), `services`, `desc` (popisek), `mtu`, `notify`, `ask` (odeslaný dotaz), `value` (`hex`, `push` = oznámení), `err`, `state` (`bond` 12 = spárováno), `mark` (značky `krok … začátek/konec` a `kalibrace <ml> začátek/konec`).
+- `scan.jsonl` a `scan-starsi.jsonl`: jedna událost na řádek, `ts` je čas v ms. Typy `t`: `start`, `adv` (reklamní paket), `services`, `desc` (popisek), `mtu`, `notify`, `ask` (odeslaný dotaz), `value` (`hex`, `push` = oznámení), `err`, `state` (`bond` 12 = spárováno), `wake` (láhev se ozvala se zavřenou aplikací), `mark` (značky `krok … začátek/konec` a `kalibrace <ml> začátek/konec`).
 - `zaznam.json`: `sluzby`, `kalibrace`, `rozpracovano`, `pozice` (kam je načtená historie), `posunHodin`, `nastaveni` (přání uživatele), `nastaveniLahve` (přečtené z láhve).
 - `larq/`: kód aplikace LARQ, jen k místnímu rozboru.
 

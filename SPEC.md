@@ -19,8 +19,10 @@ Vstup: vzdálenost hladiny v mm z historie láhve přes Bluetooth, protokol v PR
 - Péče o láhev: seřízení hodin, spuštění a zastavení čištění, sledování filtru, verze firmwaru.
 - Přehled posledních 7 dní.
 - Načítání na pozadí po 15, 30 nebo 60 minutách, ve výchozím stavu vypnuté.
+- Načtení i ve chvíli, kdy se láhev sama ozve, nejvýš jednou za zvolený interval.
+- Kontrola kalibrace proti obvyklým hodnotám láhve 680 ml: upozornění při měření i u uložené kalibrace.
 - Zkouška blikání: na chvíli nastaví připomínku po minutě ve zvolené barvě, sleduje hlášení láhve a vrátí původní nastavení.
-- Widget na ploše: láhev s hladinou, dnešní pití, cíl. V nabídce ve velikostech 2×1, 2×2, 3×2 a 4×1.
+- Widgety na ploše: pití (2×1, 2×2, 3×2, 4×1), kroky (2×1, 2×2), pití i kroky (2×1, 3×2, 4×1).
 - Oznámení v telefonu: připomínka pití, slabá baterie, filtr. Platí noční klid. Při blikání podle plánu má každá úroveň vlastní četnost oznámení a volbu zvuku.
 - Druhy nápojů u ručního zápisu.
 - Pohyb: kroky z telefonu (Health Connect), ruční zápis cvičení a váhy, denní cíle, cílová váha.
@@ -86,6 +88,10 @@ Vstup: vzdálenost hladiny v mm z historie láhve přes Bluetooth, protokol v PR
 - 28. 12. 2026: do zálohy telefonu jde jen `data.json`, ne záznam komunikace.
 - 28. 12. 2026: plán rozděluje denní cíl rovnoměrně na dobu mimo noční klid. Úrovně láhev nezná, přepisuje je telefon při načtení, a jen když se úroveň změní.
 - 28. 12. 2026: widget ukazuje poslední načtené hodnoty s časem měření, sám se k láhvi nepřipojuje.
+- 29. 12. 2026: láhev většinu času spí, pevný interval ji mine. Čekání na název běží v čipu Bluetooth, nápad z projektu albi005/bottle (kód bez licence se nepřebírá).
+- 29. 12. 2026: v nočním klidu se na pozadí nenačítá kvůli baterii. Noční měření zůstávají v historii láhve a ráno se stáhnou i s časem.
+- 29. 12. 2026: přepočet výrobce slouží jen ke kontrole kalibrace, objem se dál počítá z vlastních bodů.
+- 29. 12. 2026: kroky ve widgetu se se zavřenou aplikací čtou jen s povolením Androidu pro čtení na pozadí a mimo noční klid.
 - 29. 12. 2026: kroky počítá telefon přes Health Connect (Android 14+), ne vlastní služba: funguje i bez běžící aplikace a nevybíjí baterii.
 - 29. 12. 2026: výrobce uvádí připomínku jako bílé blikání. Barva zůstává jako pokus, po potvrzení bílé se volba skryje.
 - 29. 12. 2026: Kalibrace je v záložce Láhev, v liště ji nahradily Pohyb a Grafy.

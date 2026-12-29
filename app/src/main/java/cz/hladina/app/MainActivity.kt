@@ -166,9 +166,11 @@ class MainActivity : Activity() {
         @JavascriptInterface override fun waitFor(address: String, name: String) = runOnUiThread { withBluetooth { ble.waitFor(address, name) } }
         @JavascriptInterface fun stopScan() = runOnUiThread { ble.stopScan() }
         @JavascriptInterface fun stepsState(): String = Steps.state(this@MainActivity)
+        /** Čtení kroků pro widget se zavřenou aplikací, viz [Steps.background]. */
+        @JavascriptInterface fun stepsBackground(): String = Steps.background(this@MainActivity)
         @JavascriptInterface fun steps(days: Int) = runOnUiThread { readSteps(days) }
         /** Vyžádá čtení kroků, výsledek přijde jako událost steps. */
-        @JavascriptInterface fun allowSteps() = runOnUiThread { if (Steps.state(this@MainActivity) == "ask") requestPermissions(arrayOf(Steps.PERMISSION), ASK_STEPS) else readSteps(30) }
+        @JavascriptInterface fun allowSteps() = runOnUiThread { Steps.missing(this@MainActivity).let { if (it.isEmpty()) readSteps(30) else requestPermissions(it, ASK_STEPS) } }
         /** Po odmítnutí Android dotaz znovu neukáže, povolit jde jen v jeho nastavení. */
         @JavascriptInterface fun stepsSettings() = runOnUiThread {
             runCatching { startActivity(Intent("android.health.connect.action.MANAGE_HEALTH_PERMISSIONS").putExtra(Intent.EXTRA_PACKAGE_NAME, packageName)) }

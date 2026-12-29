@@ -60,7 +60,7 @@ input[type=checkbox]:checked{background:radial-gradient(circle at 36px 50%,var(-
 .level .head[aria-expanded=true]>svg{transform:rotate(180deg)}
 .level .head .led{width:28px;height:28px}.level .head .led.off{background:var(--line);box-shadow:none}
 .level .body{padding:0 2px 14px}
-.sizes{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.sizes button{padding:0}
+.sizes{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}.sizes button{padding:0}.sizes+p{margin-top:16px}
 .testing{display:flex;align-items:center;gap:12px}
 .tag{font-size:12px;font-weight:600;padding:3px 9px;border-radius:99px;background:var(--soft);color:var(--water);margin-left:6px;white-space:nowrap}
 .save.dirty{position:sticky;bottom:88px;z-index:1;box-shadow:0 12px 40px -12px #0c1e2766}.save .wide{margin-top:0}
@@ -109,12 +109,13 @@ function save() {
   let ok = false
   try { const d = JSON.stringify(S); if (A) ok = A.store(d); else { localStorage.hladina = d; ok = true } } catch (e) {}
   if (!ok) toast('Data se nepodařilo uložit.')
+  planSync()
   widget()
 }
 
 let tab = 'dnes', state = 'off', scanning = false, found = {}, waiting = false, wanted = false, retry = 0, services = [], last = new Map(), battery = null
 let entry = {}            // rozepsaný zápis cvičení a váhy
-let stepsAsked = false, stepsError = false, more = 5
+let stepsAsked = false, alwaysAsked = false, asking = false, stepsError = false, more = 5
 let range = 7, aimed = null, table = null // grafy: počet dní, vybraný sloupec {what, i}, otevřené hodnoty
 let draft = null          // rozpracovaná kalibrace {steps, i}
 let probe = null          // právě probíhající měření (objekt), jinak null
@@ -144,10 +145,11 @@ window.event_ = e => {
   if (e.t === 'restore') { restored = Core.restore(e.text); if (!restored) toast('Soubor není záloha aplikace Hladina.'); return draw() }
   if (e.t === 'say') return toast(e.text)
   if (e.t === 'steps') {
+    const asked = asking; asking = false // Nastavení se překreslí jen po žádosti o povolení, jinak by zmizelo rozepsané pole
     stepsError = !!e.error; if (e.state === 'on') stepsAsked = false
     const next = e.days ? Core.mergeSteps(S.steps, e.days) : S.steps
     if (JSON.stringify(next) !== JSON.stringify(S.steps)) { S.steps = next; save() }
-    return ['dnes', 'pohyb', 'grafy'].includes(tab) ? draw() : undefined
+    return ['dnes', 'pohyb', 'grafy'].includes(tab) || tab === 'dia' && asked ? draw() : undefined
   }
   if (e.t === 'scan') { scanning = e.on; if (e.error) toast(e.error); return draw() }
   if (e.t === 'addr') { if (e.changed) mark('láhev má jinou adresu'); S.bottle.addr = e.addr; return save() }
@@ -278,14 +280,21 @@ function finish(synced) {
   n.list.forEach(x => A.notify(x.id, x.title, x.text, !!x.quiet))
   S.sent = n.sent
   save()
-  A.done()
+  A.done(!!synced)
+}
+let lastPlan = ''
+/** Pravidelné načítání a čekání na láhev při zavřené aplikaci. V nočním klidu se nenačítá. Volá se při každém uložení, předá jen změnu. */
+function planSync() {
+  if (!A || BG) return
+  const q = quiet(S.cfg || (device && Core.current(device, zone(), shift())) || FALLBACK), args = [S.phone.sync, S.bottle && S.phone.sync ? S.bottle.name || '' : '', q.from, q.to]
+  if (lastPlan === (lastPlan = JSON.stringify(args))) return
+  A.schedule(...args)
 }
 function setPhone(k, v) {
   if ((k === 'remind' || k === 'care') && v) { wantNotices = [k, v]; return A ? A.allowNotices() : noticesAllowed(true) }
   S.phone = { ...S.phone, [k]: v }
   if (k === 'sync' && !v) S.phone = { sync: 0, remind: 0, care: false } // oznámení vznikají jen při načtení na pozadí
   save(); draw()
-  if (A) A.schedule(S.phone.sync)
 }
 /** Oznámení úrovní potřebují povolení a načítání na pozadí. */
 function levelNotes() {
@@ -323,7 +332,8 @@ function measured(x) {
   if (r.type === 'none') return
   S.level = r.level
   if (r.type === 'drink') S.log.push({ ts, ml: r.ml })
-  S.log = S.log.filter(y => y.ts > Date.now() - 90 * 864e5).sort((a, b) => a.ts - b.ts)
+  S.log = S.log.filter(y => y.ts > Date.now() - 400 * 864e5) // stačí na roční graf
+    .sort((a, b) => a.ts - b.ts)
 }
 
 // ---- čištění ----
@@ -500,6 +510,7 @@ function startCal() { draft = { i: 0, steps: Core.plan(S.capacity).map(ml => ({ 
 async function measure() {
   if (state !== 'on') return toast('Láhev není připojená.')
   const mine = probe = {}, step = draft.steps[draft.i], mm = []
+  step.odd = null
   mark(`kalibrace ${step.ml} začátek`); draw()
   for (let i = 0, missed = 0; i < 5 && missed < 2; i++) {
     const r = await ask('TofState')
@@ -517,17 +528,21 @@ async function measure() {
   const raw = mm.length >= 3 ? Core.settle(mm, 8) : step.auto
   if (raw === null) toast(mm.length >= 3 ? 'Měření kolísá. Postavte láhev na rovinu a opakujte.' : 'Láhev neposlala vzdálenost. Otevřete a zavřete víčko, počkejte 10 sekund a opakujte.')
   else {
-    step.raw = raw; draft.i++
-    if (draft.i === draft.steps.length) finishCal()
+    step.odd = Core.odd([{ ml: step.ml, raw }], S.capacity)[0] || null
+    if (!step.odd) useStep(raw)
   }
   draw()
+}
+function useStep(raw) {
+  draft.steps[draft.i++].raw = raw
+  if (draft.i === draft.steps.length) finishCal()
 }
 function finishCal() {
   const points = draft.steps.map(s => ({ ml: s.ml, raw: s.raw })), full = Math.max(...points.map(p => p.ml))
   // Hladina klesá, vzdálenost musí růst. Dvě sousední hodnoty se smí lišit jen o šum.
   const s = [...points].sort((a, b) => a.ml - b.ml)
   if (s[0].raw - s.at(-1).raw < 40 || s.some((p, i) => i && p.raw > s[i - 1].raw + 5)) { draft.failed = true; return }
-  S.cal = { key: 'mm', points, curve: Core.curve(points), error: Core.error(points), at: Date.now() }
+  S.cal = { key: 'mm', points, curve: Core.curve(points), error: Core.error(points), at: Date.now(), ...(draft.steps.some(s => s.odd) ? { kept: true } : {}) }
   const last = S.cal.points.at(-1).ml
   draft = null; skipLog(); S.level = last; S.levelAt = Date.now(); save(); toast('Kalibrace uložena.')
 }
@@ -574,7 +589,9 @@ const act = {
   addLevel: () => { const c = editing(), l = c.levels.at(-1); c.levels = [...c.levels, { ...l, behind: l.behind + 300 }]; openLevel = c.levels.length - 1; draw() },
   dropLevel: i => { const c = editing(); c.levels = c.levels.filter((_, k) => k !== +i); openLevel = null; draw() },
   color: i => { editing().color = COLORS[i].rgb; draw() },
-  back: () => { draft.i--; draft.steps[draft.i].auto = null; draw() },
+  useOdd: () => { useStep(draft.steps[draft.i].odd.raw); draw() },
+  keepCal: () => { S.cal.kept = true; save(); draw() },
+  back: () => { draft.steps[draft.i].odd = null; draft.i--; draft.steps[draft.i].auto = draft.steps[draft.i].odd = null; draw() },
   cancelCal: () => { probe = null; draft = null; skipLog(); draw() },
   del: i => { S.log.splice(+i, 1); save(); draw() },
   add: () => { const v = +$('addMl').value; if (v > 0 && v <= 3000) { S.log.push({ ts: Date.now(), ml: Math.round(v), hand: 1, ...($('addKind').value === 'voda' ? {} : { kind: $('addKind').value }) }); save(); draw() } else toast('Zadejte objem od 1 do 3000 ml.') },
@@ -582,7 +599,7 @@ const act = {
   startStep,
   skipStep: () => { scan.skipped.push(scan.i); mark(`krok ${STEPS[scan.i][0]} vynechán`); nextStep() },
   cancelScan: () => { if (!scan.done) { stopStep(); mark('sken zrušen') } scan = null; draw() },
-  allowSteps: () => { stepsAsked = true; A.allowSteps() },
+  allowSteps: () => { stepsAsked = alwaysAsked = asking = true; A.allowSteps() },
   stepsSettings: () => A.stepsSettings(), readSteps,
   addMove: () => { const v = Math.round(dec(entry.min)); v >= 1 && v <= 1440 ? addEntry('moves', 'moveDay', { min: v, kind: entry.kind || 'chuze' }) : toast('Zadejte délku od 1 do 1440 minut.') },
   addWeight: () => { const v = Math.round(dec(entry.kg) * 10) / 10; v >= 20 && v <= 400 ? addEntry('weight', 'kgDay', { kg: v }) : toast('Zadejte váhu od 20 do 400 kg.') },
@@ -599,7 +616,6 @@ const act = {
   restore: () => {
     if (state !== 'off' && A) A.disconnect()
     S = { ...DEF, ...restored.data }; restored = null; draft = form = null; save()
-    if (A) A.schedule(S.phone.sync)
     toast('Záloha je obnovená.'); draw()
   },
   report: () => A && A.save(JSON.stringify({ verze: A.version(), cas: new Date().toISOString(), nazev: S.bottle && S.bottle.name, kapacita: S.capacity,
@@ -695,9 +711,9 @@ function settings() {
       ${state === 'on' ? btn('disconnect', 'Odpojit láhev', 'wide') : ''}</section>
     <section><h2>Na pozadí a oznámení</h2>${every('sync', 'Načítat z láhve', [15, 30, 60])}
       ${S.phone.sync ? `${byLevel ? '<p>Připomínky pití se řídí úrovněmi v záložce Láhev.</p>' : every('remind', 'Připomenout pití', [60, 90, 120, 180])}<label>Hlásit slabou baterii a filtr<input type="checkbox" data-phone="care"${S.phone.care ? ' checked' : ''}></label>
-      <p class="dim">${byLevel ? '' : 'Připomínka přijde, když se tak dlouho nepilo a denní cíl není splněný. '}Od ${hhmm(q.from)} do ${hhmm(q.to)} oznámení nechodí. Telefon může načtení odložit, aby šetřil baterii.</p>` : '<p class="dim">Bez načítání na pozadí se měření stáhnou až po otevření aplikace a oznámení nechodí.</p>'}
+      <p class="dim">${byLevel ? '' : 'Připomínka přijde, když se tak dlouho nepilo a denní cíl není splněný. '}Od ${hhmm(q.from)} do ${hhmm(q.to)} oznámení nechodí. Telefon může načtení odložit, aby šetřil baterii.</p><p class="dim">Láhev se načte i tehdy, když se sama ozve, nejvýš jednou za ${S.phone.sync} minut. V nočním klidu od ${hhmm(q.from)} do ${hhmm(q.to)} se na pozadí nenačítá. Pití z té doby si láhev pamatuje a doplní se ráno.</p>` : '<p class="dim">Bez načítání na pozadí se měření stáhnou až po otevření aplikace a oznámení nechodí.</p>'}
       <p class="dim" style="margin:0">${S.synced ? `Naposledy načteno ${new Date(S.synced).toLocaleDateString('cs-CZ')} ${clock(S.synced)}.` : 'Z láhve se zatím nenačítalo.'}</p></section>
-    <section><h2>Widget na ploše</h2><p class="dim">Ukazuje láhev a dnešní pití. ${S.phone.sync ? 'Obnovuje se při každém načtení z láhve.' : 'Obnovuje se jen při otevření aplikace, dokud je načítání na pozadí vypnuté.'}</p><p>Přidat na plochu:</p><div class="sizes">${['2×1', '2×2', '3×2', '4×1'].map(n => btn('pinWidget', n, '', n.replace('×', 'x'))).join('')}</div><p class="dim" style="margin:12px 0 0">Velikost jde potom upravit podržením prstu na widgetu.</p></section>
+    ${widgets()}
     <section><h2>Záloha</h2>${restored ? `<p>Záloha z ${new Date(restored.at).toLocaleDateString('cs-CZ')}, záznamů: ${num(restored.data.log.length)}, kalibrace: ${restored.data.cal ? 'ano' : 'ne'}. Nahradí všechna současná data.</p>
         <div class="row">${btn('restore', 'Obnovit', 'main wide')}${btn('dropBackup', 'Zrušit', 'wide')}</div>`
       : `<p class="dim">Obsahuje záznamy pití, pohyb, váhu, kalibraci a nastavení. Když je v telefonu zapnuté zálohování Google, ukládají se tato data i tam.</p>${btn('backup', 'Uložit zálohu', 'wide')}${btn('openBackup', 'Obnovit ze zálohy', 'wide')}`}</section>
@@ -746,6 +762,15 @@ const typed = (k, text, type, def = '') => `<label>${text}<input type="${type ==
 /** Záznamy od nejnovějšího i s pořadím v S. */
 const latest = list => S[list].map((x, i) => ({ ...x, i })).sort((a, b) => b.ts - a.ts || b.i - a.i)
 const rows = (list, text, n) => `<ul>${latest(list).slice(0, n).map(x => `<li><span class="g">${text(x)}</span><span class="dim">${shortDay(x.ts)}</span><button class="x" data-a="drop" data-v="${list}:${x.i}" aria-label="Smazat">×</button></li>`).join('')}</ul>`
+/** Přidání widgetů na plochu a povolení kroků pro widget. */
+function widgets() {
+  const st = stepsState(), always = A && A.stepsBackground ? A.stepsBackground() : 'none'
+  const group = (name, kind, list) => `<p>${name}</p><div class="sizes">${list.map(n => btn('pinWidget', n, '', kind + n.replace('×', 'x'))).join('')}</div>`
+  const ask = (text, label) => `<p class="dim" style="margin-top:16px">${text}</p>${alwaysAsked ? btn('stepsSettings', 'Otevřít povolení', 'wide') : btn('allowSteps', label, 'wide')}`
+  return `<section id="widgety"><h2>Widget na ploše</h2>${group('Pití', '', ['2×1', '2×2', '3×2', '4×1'])}${st === 'none' ? '' : group('Kroky', 'kroky-', ['2×1', '2×2']) + group('Pití a kroky', 'oboji-', ['2×1', '3×2', '4×1'])}
+    <p class="dim" style="margin-top:16px">Velikost jde potom upravit podržením prstu na widgetu. Pití se obnovuje ${S.phone.sync ? 'při každém načtení z láhve' : 'jen při otevření aplikace, dokud je načítání na pozadí vypnuté'}.${st !== 'on' || always === 'ask' ? '' : always === 'on' ? ' Kroky se obnovují přibližně po půl hodině, v nočním klidu ne.' : ' Kroky se obnovují jen při otevření aplikace, obnovu na pozadí tento telefon neumí.'}</p>
+    ${st === 'ask' ? ask('Widget s kroky potřebuje povolené čtení kroků.', 'Povolit čtení kroků') : st === 'on' && always === 'ask' ? ask('Kroky se ve widgetu obnovují jen při otevření aplikace.', 'Povolit obnovu na pozadí') : ''}</section>`
+}
 function stepsCard() {
   const st = stepsState(), v = S.steps[Core.dayKey(Date.now())]
   return `<section><h2>Kroky</h2>${st === 'none' ? '<p class="dim">Kroky lze načíst jen v telefonu s Androidem 14 a novějším.</p>'
@@ -869,6 +894,7 @@ const views = {
       <p>z ${num(S.goal)} ml</p>
       <div class="bar" role="img" aria-label="Splněno ${num(sum / S.goal * 100)} %, plán na tuto dobu ${num(plan / S.goal * 100)} %"><b style="width:${Math.min(100, sum / S.goal * 100)}%"></b>${plan > 0 && plan < S.goal ? `<i style="left:${plan / S.goal * 100}%"></i>` : ''}</div><p class="dim">${S.cal && S.level !== null ? `V láhvi ${num(S.level)} ml, měřeno ${day(S.levelAt) === day(Date.now()) ? '' : new Date(S.levelAt).toLocaleDateString('cs-CZ') + ' '}${clock(S.levelAt)}` : 'Hladina se zobrazí po kalibraci.'}</p><p class="dim" style="margin:0">${late >= 10 ? `Do plánu chybí ${num(late)} ml.` : 'Pití odpovídá plánu.'}</p></div></section>
       ${S.cal ? '' : `<section><h2>Láhev není zkalibrovaná</h2><p class="dim">Bez kalibrace lze pití zapisovat jen ručně.</p>${btn('tab', 'Přejít na kalibraci', 'wide', 'kal')}</section>`}
+      ${S.cal && !S.cal.kept && Core.odd(S.cal.points, S.capacity).length ? `<section><h2>Kalibrace vypadá nepřesně</h2><p class="dim">Některé body se výrazně liší od obvyklých hodnot. Zobrazené množství nemusí odpovídat.</p>${btn('tab', 'Zkontrolovat kalibraci', 'wide', 'kal')}</section>` : ''}
       ${worn ? `<section><h2>Filtr</h2><p>${worn}</p>${btn('tab', 'Zobrazit filtr', 'wide', 'lahev')}</section>` : ''}
       ${activity()}
       <section><h2>Záznamy</h2><ul>${items.map(x => `<li><time class="dim">${clock(x.ts)}</time><span class="g">${num(x.ml)} ml${x.kind ? `, ${Core.KINDS[x.kind][0].toLowerCase()}` : ''}</span><button class="x" data-a="del" data-v="${x.i}" aria-label="Smazat">×</button></li>`).join('') || '<li class="dim">Dnes zatím žádný záznam.</li>'}</ul>
@@ -885,13 +911,15 @@ const views = {
         <h2>${draft.i === 0 ? 'Láhev vyprázdněte' : draft.i === 1 ? `Naplňte na ${num(s.ml)} ml` : `Odlijte, aby zbylo ${num(s.ml)} ml`}</h2>
         <p>Láhev zavřete, postavte na rovinu a počkejte na bílé bliknutí. Potom spusťte měření a do jeho konce s láhví nehýbejte.</p>
         <label>Skutečný objem (ml)<input type="number" inputmode="numeric" id="stepMl" value="${s.ml}"${probe ? ' disabled' : ''}></label>
-        ${btn('measure', probe ? 'Měření…' : 'Změřit', 'main wide', '', !!probe || state !== 'on')}
+        ${s.odd && !probe ? `<p class="bad">Naměřeno ${num(s.odd.raw)} mm, obvykle je to asi ${num(s.odd.usual)} mm.</p><p class="dim">Zkontrolujte skutečný objem, zavřenou láhev postavte na rovinu a změřte znovu. Když se výsledek opakuje, lze ho použít.</p>` : ''}
+        ${btn('measure', probe ? 'Měření…' : s.odd ? 'Změřit znovu' : 'Změřit', 'main wide', '', !!probe || state !== 'on')}${s.odd && !probe ? btn('useOdd', 'Použít přesto', 'wide') : ''}
         <div class="row">${draft.i ? btn('back', 'O krok zpět', 'wide', '', !!probe) : ''}${btn('cancelCal', 'Zrušit', 'wide')}</div></section>
         <section><ul>${draft.steps.map((x, i) => `<li class="${i === draft.i ? 'now' : 'dim'}"><span class="g">${num(x.ml)} ml</span>${i < draft.i ? `${num(x.raw)} mm` : ''}</li>`).join('')}</ul></section>`
     }
-    const c = S.cal
+    const c = S.cal, bad = c ? Core.odd(c.points, S.capacity) : []
     return connection() + (c ? `<section><h2>Platná kalibrace</h2><p>${new Date(c.at).toLocaleDateString('cs-CZ')}, ${c.points.length} bodů. ${Number.isFinite(c.error) ? `Největší odchylka mezi body: ${num(c.error)} ml.` : ''}</p>
-      <ul>${[...c.points].sort((a, b) => a.ml - b.ml).map(p => `<li><span class="g">${num(p.ml)} ml</span><span class="dim">${esc(+p.raw.toFixed(1))} mm</span></li>`).join('')}</ul></section>` : '') +
+      <ul>${[...c.points].sort((a, b) => a.ml - b.ml).map(p => `<li><span class="g">${num(p.ml)} ml</span>${bad.some(b => b.ml === p.ml) ? `<span class="bad">${esc(+p.raw.toFixed(1))} mm, obvykle ${num(Core.usual(p.ml, S.capacity))} mm</span>` : `<span class="dim">${esc(+p.raw.toFixed(1))} mm</span>`}</li>`).join('')}</ul>
+      ${bad.length ? `<p class="dim" style="margin-top:12px">Označené body se liší od obvyklých hodnot láhve 680 ml. Nejčastěji jde o jiný skutečný objem, náklon nebo měření při pohybu vody. Doporučuje se nová kalibrace.</p>${c.kept ? '' : btn('keepCal', 'Ponechat bez upozornění', 'wide')}` : ''}</section>` : '') +
       `<section><h2>${c ? 'Nová kalibrace' : 'Kalibrace'}</h2><p>Trvá asi 10 minut. Je potřeba voda bez ledu a kuchyňská váha: 1 g odpovídá 1 ml. Prázdnou láhev i s víčkem na váze vynulujte.</p><p class="dim">Aplikace LARQ může odlévání při kalibraci započítat jako pití.</p>
       ${field('capacity', 'Objem láhve (ml)')}${btn('startCal', 'Začít', 'main wide', '', state !== 'on')}${state !== 'on' ? '<p class="dim" style="margin-top:8px">Nejdřív připojte láhev.</p>' : ''}</section>`
   },
@@ -929,7 +957,7 @@ if (BG) {
 }
 else {
   draw()
-  if (A) A.schedule(S.phone.sync)
+  planSync()
   readSteps()
   if (S.bottle && A) reconnect()
   document.addEventListener('visibilitychange', () => {

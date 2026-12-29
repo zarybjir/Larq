@@ -59,6 +59,6 @@ open class Bridge(private val ctx: Context, private val ble: Ble, private val re
     @JavascriptInterface fun load(): String = Store.read(ctx)
     @JavascriptInterface fun store(text: String): Boolean = Store.write(ctx, text)
     @JavascriptInterface fun widget(data: String) = ui { Widget.show(ctx, data) }
-    /** Načítání na pozadí po tolika minutách, 0 = vypnuto. */
-    @JavascriptInterface fun schedule(minutes: Int) = ui { SyncJob.schedule(ctx, minutes) }
+    /** Načítání na pozadí po tolika minutách, 0 = vypnuto. name = láhev, na kterou se má čekat, from a to = noční klid v sekundách dne, viz [Presence]. */
+    @JavascriptInterface fun schedule(minutes: Int, name: String, from: Int, to: Int) = ui { SyncJob.schedule(ctx, minutes); Presence.configure(ctx, minutes, name, from, to) }
 }

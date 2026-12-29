@@ -1,7 +1,14 @@
 <resources>
     <string name="widget">Láhev a dnešní pití</string>
-    <string name="widget21_name">Hladina 2×1</string>
-    <string name="widget22_name">Hladina 2×2</string>
-    <string name="widget_name">Hladina 3×2</string>
-    <string name="widget41_name">Hladina 4×1</string>
+    <string name="widget21_name">Pití 2×1</string>
+    <string name="widget22_name">Pití 2×2</string>
+    <string name="widget_name">Pití 3×2</string>
+    <string name="widget41_name">Pití 4×1</string>
+    <string name="widget_kroky21_name">Kroky 2×1</string>
+    <string name="widget_kroky22_name">Kroky 2×2</string>
+    <string name="widget_oboji21_name">Pití a kroky 2×1</string>
+    <string name="widget_oboji32_name">Pití a kroky 3×2</string>
+    <string name="widget_oboji41_name">Pití a kroky 4×1</string>
+    <string name="widget_steps">Dnešní kroky</string>
+    <string name="widget_both">Dnešní pití a kroky</string>
 </resources>

@@ -230,9 +230,9 @@ test('oznámení podle úrovní: každá má svou četnost a zvuk', () => {
 })
 
 test('údaje pro widget: místní den, bez alkoholu, hladina jen s kalibrací', () => {
-  const now = +new Date(2026, 0, 5, 0, 30), S = { log: [{ ts: now - 3600000, ml: 400 }, { ts: now, ml: 200 }, { ts: now, ml: 300, kind: 'alkohol' }], goal: 2000, capacity: 680, cal: {}, level: 310.4, levelAt: 7 }
-  assert.deepEqual(C.summary(S, now), { day: '2026-01-05', ml: 200, goal: 2000, capacity: 680, level: 310, at: 7 })
-  assert.deepEqual(C.summary({ ...S, cal: null }, now), { day: '2026-01-05', ml: 200, goal: 2000, capacity: 680 })
+  const now = +new Date(2026, 0, 5, 0, 30), S = { log: [{ ts: now - 3600000, ml: 400 }, { ts: now, ml: 200 }, { ts: now, ml: 300, kind: 'alkohol' }], goal: 2000, capacity: 680, cal: {}, level: 310.4, levelAt: 7, target: { steps: 8000 } }
+  assert.deepEqual(C.summary(S, now), { day: '2026-01-05', ml: 200, goal: 2000, capacity: 680, steps: 8000, level: 310, at: 7 })
+  assert.deepEqual(C.summary({ ...S, cal: null }, now), { day: '2026-01-05', ml: 200, goal: 2000, capacity: 680, steps: 8000 })
 })
 
 test('denní řady: voda bez alkoholu, dny před prvním záznamem a bez měření jsou null', () => {
@@ -266,4 +266,13 @@ test('záloha drží pohyb, váhu a cíle', () => {
   const d = C.restore(C.backup(S, 1)).data; for (const k of Object.keys(S)) assert.deepEqual(d[k], S[k], k)
   const bad = C.restore(C.backup({ moves: [{ ts: 5, min: -1 }, { ts: 5, min: 9, kind: '<b>' }], weight: [{ ts: 1, kg: 9999 }], steps: { '<i>': 1 } }, 1)).data
   assert.deepEqual([bad.moves, bad.weight, bad.steps, bad.target], [[{ ts: 5, min: 9, kind: 'jine' }], [], {}, { steps: 8000, move: 30, weight: null }])
+})
+
+test('kontrola kalibrace: obvyklá vzdálenost a odlišné body', () => {
+  // body z přepočtu, který pro láhev 680 ml používá i albi005/bottle, zaokrouhlené na 5 ml
+  for (const [ml, mm] of [[0, 211], [60, 200], [135, 180], [245, 140], [365, 100], [525, 60], [605, 40], [680, 19]]) assert.ok(Math.abs(C.usual(ml, 680) - mm) <= 4, `${ml} ml: ${C.usual(ml, 680)}`)
+  for (let ml = 1; ml <= 720; ml++) assert.ok(C.usual(ml, 700) <= C.usual(ml - 1, 700))
+  assert.equal(C.usual(300, 500), null); assert.equal(C.usual(300, 1000), null); assert.equal(C.usual(NaN, 680), null)
+  const good = [[0, 230], [340, 112], [680, 30]].map(([ml, raw]) => ({ ml, raw }))
+  assert.deepEqual(C.odd(good, 680), []); assert.deepEqual(C.odd([{ ml: 300, raw: 150 }, ...good], 680), [{ ml: 300, raw: 150, usual: 120 }]); assert.deepEqual(C.odd([{ ml: 300, raw: 150 }], 1000), [])
 })

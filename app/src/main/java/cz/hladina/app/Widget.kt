@@ -6,6 +6,8 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.os.Handler
+import android.os.Looper
 import android.util.SizeF
 import android.util.TypedValue
 import android.view.View
@@ -18,69 +20,169 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 /**
- * Widget s láhví a dnešním pitím. Nic nepočítá: čísla mu při každém uložení předá stránka (Core.summary).
- * Pravidelná obnova je jen kvůli půlnoci, kdy se součet vynuluje i bez spuštění stránky.
- * Velikost jde měnit, podtřídy se liší jen výchozí velikostí v nabídce widgetů.
+ * Widgety s dnešním pitím, kroky nebo obojím. Pití nepočítají: čísla jim při každém uložení předá stránka (Core.summary).
+ * Kroky dodá [Steps]. Pravidelná obnova je kvůli krokům a půlnoci, kdy se součet vynuluje i bez spuštění stránky.
+ * Velikost jde měnit, podtřídy se liší obsahem a výchozí velikostí v nabídce widgetů.
  */
 open class Widget : AppWidgetProvider() {
-    override fun onUpdate(ctx: Context, manager: AppWidgetManager, ids: IntArray) = manager.updateAppWidget(ids, views(ctx))
+    enum class Kind { WATER, STEPS, BOTH }
+    open val kind = Kind.WATER
+
+    override fun onUpdate(ctx: Context, manager: AppWidgetManager, ids: IntArray) {
+        manager.updateAppWidget(ids, views(ctx, kind))
+        if (kind == Kind.WATER) return
+        val wait: PendingResult? = goAsync()
+        // Odpověď nemusí přijít, příjemce ale musí včas skončit.
+        val end = Runnable { wait?.finish() }
+        val main = Handler(Looper.getMainLooper())
+        main.postDelayed(end, 8000)
+        refresh(ctx) { if (main.hasCallbacks(end)) { main.removeCallbacks(end); end.run() } }
+    }
 
     companion object {
         private fun prefs(ctx: Context) = ctx.getSharedPreferences("widget", Context.MODE_PRIVATE)
-        private val sizes = mapOf("2x1" to Widget21::class.java, "2x2" to Widget22::class.java, "3x2" to Widget::class.java, "4x1" to Widget41::class.java)
+        private val types = mapOf("2x1" to Widget21(), "2x2" to Widget22(), "3x2" to Widget(), "4x1" to Widget41(), "kroky-2x1" to StepsWidget21(), "kroky-2x2" to StepsWidget22(),
+            "oboji-2x1" to BothWidget21(), "oboji-3x2" to BothWidget32(), "oboji-4x1" to BothWidget41())
         private fun number(n: Double) = String.format(Locale.forLanguageTag("cs-CZ"), "%,d", Math.round(n))
+
+        /** Čísla umístěných widgetů daného druhu. */
+        private fun placed(ctx: Context, kind: Kind) = types.values.filter { it.kind == kind }
+            .flatMap { AppWidgetManager.getInstance(ctx).getAppWidgetIds(ComponentName(ctx, it.javaClass)).toList() }.toIntArray()
+        private fun update(ctx: Context, vararg kinds: Kind) {
+            for (kind in kinds) placed(ctx, kind).let { if (it.isNotEmpty()) AppWidgetManager.getInstance(ctx).updateAppWidget(it, views(ctx, kind)) }
+        }
 
         fun show(ctx: Context, data: String) {
             if (prefs(ctx).getString("data", "") == data) return
             prefs(ctx).edit().putString("data", data).apply()
-            for (type in sizes.values) AppWidgetManager.getInstance(ctx).updateAppWidget(ComponentName(ctx, type), views(ctx))
+            update(ctx, *Kind.values())
+        }
+
+        /** Dnešní kroky právě načtené z telefonu, null = telefon pro dnešek žádné nemá. */
+        fun steps(ctx: Context, count: Long?) {
+            val text = if (count == null) "" else JSONObject().put("day", LocalDate.now().toString()).put("n", count).put("at", System.currentTimeMillis()).toString()
+            prefs(ctx).edit().putString("steps", text).apply()
+            update(ctx, Kind.STEPS, Kind.BOTH)
+        }
+
+        /** Načte kroky se zavřenou aplikací, když je widget ukazuje a uživatel to povolil. V nočním klidu nic nenačítá. */
+        fun refresh(ctx: Context, done: () -> Unit = {}) {
+            if (Steps.state(ctx) != "on" || Steps.background(ctx) != "on" || Presence.night(ctx) || placed(ctx, Kind.STEPS).isEmpty() && placed(ctx, Kind.BOTH).isEmpty()) return done()
+            Steps.read(ctx, 1) { done() }
         }
 
         /** Nabídne umístění na plochu, false = plocha to neumí. */
-        fun pin(ctx: Context, size: String) = AppWidgetManager.getInstance(ctx).let { it.isRequestPinAppWidgetSupported && it.requestPinAppWidget(ComponentName(ctx, sizes[size] ?: Widget::class.java), null, null) }
+        fun pin(ctx: Context, size: String) = AppWidgetManager.getInstance(ctx).let { it.isRequestPinAppWidgetSupported && it.requestPinAppWidget(ComponentName(ctx, (types[size] ?: Widget()).javaClass), null, null) }
 
-        fun views(ctx: Context): RemoteViews = RemoteViews(mapOf(
-            SizeF(100f, 40f) to one(ctx, 0), SizeF(100f, 56f) to one(ctx, 1), SizeF(120f, 150f) to one(ctx, 2), SizeF(165f, 116f) to one(ctx, 3)))
+        /** Rozložení podle místa na ploše, plocha vybere největší, které se vejde. */
+        fun views(ctx: Context, kind: Kind = Kind.WATER): RemoteViews = RemoteViews(if (kind == Kind.BOTH) mapOf(
+            SizeF(100f, 40f) to both(ctx, R.layout.widget_oboji_maly, tight = true), SizeF(100f, 50f) to both(ctx, R.layout.widget_oboji_maly),
+            SizeF(155f, 78f) to both(ctx, R.layout.widget_oboji, tight = true), SizeF(155f, 96f) to both(ctx, R.layout.widget_oboji), SizeF(220f, 122f) to both(ctx, R.layout.widget_oboji, true),
+            SizeF(260f, 40f) to both(ctx, R.layout.widget_oboji_siroky), SizeF(260f, 64f) to both(ctx, R.layout.widget_oboji_siroky, true))
+        else mapOf(SizeF(100f, 40f) to one(ctx, 0, kind), SizeF(100f, 56f) to one(ctx, 1, kind), SizeF(120f, 150f) to one(ctx, 2, kind), SizeF(165f, 116f) to one(ctx, 3, kind)))
 
-        /** size: 0 jen číslo, 1 číslo a cíl, 2 vše v úzkém, 3 vše. */
-        private fun one(ctx: Context, size: Int): RemoteViews {
+        private fun open(ctx: Context, v: RemoteViews) =
+            v.setOnClickPendingIntent(android.R.id.background, PendingIntent.getActivity(ctx, 0, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
+        private fun part(value: Double?, goal: Double) = if (value != null && goal > 0) (value / goal * 1000).toInt().coerceIn(0, 1000) else 0
+
+        /** Údaje k zobrazení, null = není známo. */
+        private class Values(ctx: Context) {
+            private fun read(ctx: Context, key: String) = runCatching { JSONObject(prefs(ctx).getString(key, "")!!) }.getOrNull()
+            val today: LocalDate = LocalDate.now()
+            val data = read(ctx, "data")
+            val drunk = data?.let { if (it.optString("day") == today.toString()) it.optDouble("ml", 0.0) else 0.0 }
+            val goal = data?.optDouble("goal", 0.0) ?: 0.0
+            val level = data?.optDouble("level")?.takeIf { !it.isNaN() } // bez kalibrace hladina chybí
+            private val walk = read(ctx, "steps")?.takeIf { it.optString("day") == today.toString() }
+            val steps = walk?.optDouble("n")
+            val stepGoal = data?.optDouble("steps", 0.0) ?: 0.0
+            private fun clock(ms: Long) = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).let { it.format(DateTimeFormatter.ofPattern(if (it.toLocalDate() == today) "H:mm" else "d. M.")) }
+            fun levelText(gap: String) = if (level == null) "" else "V láhvi ${number(level)}\u00a0ml$gap${clock(data!!.optLong("at"))}"
+            val stepsText = if (walk == null) "" else "Stav v\u00a0${clock(walk.optLong("at"))}"
+
+            fun bottle(v: RemoteViews) {
+                val part = if (level == null) 0.0 else (level / data!!.optDouble("capacity", 1.0)).coerceIn(0.0, 1.0)
+                // Obrázek je vysoký 166 dílků, voda v něm sahá 6 až 130 dílků nad spodní okraj.
+                // Prázdná je 1, ne 0: nově vytvořený obrázek má úroveň 0 a nastavení téže hodnoty by nic nepřekreslilo.
+                v.setInt(R.id.bottle, "setImageLevel", if (part > 0) ((6 + 124 * part) / 166 * 10000).toInt() else 1)
+                v.setContentDescription(R.id.bottle, if (level == null) "Hladina není známá" else "V láhvi ${number(level)} ml")
+            }
+        }
+
+        /** Pití i kroky. more = i láhev s hladinou, v širokém rozložení i cíle. tight = menší písmo a mezery pro nízké místo. */
+        private fun both(ctx: Context, layout: Int, more: Boolean = false, tight: Boolean = false): RemoteViews {
+            val v = RemoteViews(ctx.packageName, layout)
+            val d = Values(ctx)
+            open(ctx, v)
+            v.setTextViewText(R.id.water, d.drunk?.let { number(it) } ?: "–")
+            v.setTextViewText(R.id.steps, d.steps?.let { number(it) } ?: "–")
+            v.setProgressBar(R.id.water_bar, 1000, part(d.drunk, d.goal), false)
+            v.setProgressBar(R.id.steps_bar, 1000, part(d.steps, d.stepGoal), false)
+            v.setContentDescription(R.id.water_part, if (d.drunk == null) "Pití není známé" else "Vypito ${number(d.drunk)} z ${number(d.goal)} ml")
+            v.setContentDescription(R.id.steps_part, if (d.steps == null) "Kroky nejsou známé" else "Kroky ${number(d.steps)}" + if (d.stepGoal > 0) " z ${number(d.stepGoal)}" else "")
+            if (tight) {
+                val small = layout == R.layout.widget_oboji_maly
+                fun px(dp: Int) = (dp * ctx.resources.displayMetrics.density).toInt()
+                v.setViewPadding(android.R.id.background, px(10), px(if (small) 2 else 6), px(10), px(if (small) 2 else 6))
+                v.setViewLayoutMargin(R.id.steps_part, RemoteViews.MARGIN_TOP, if (small) 2f else 4f, TypedValue.COMPLEX_UNIT_DIP)
+                for (id in listOf(R.id.water, R.id.steps)) v.setTextViewTextSize(id, TypedValue.COMPLEX_UNIT_DIP, if (small) 13f else 17f)
+                if (!small) for (id in listOf(R.id.water_bar, R.id.steps_bar)) v.setViewLayoutMargin(id, RemoteViews.MARGIN_TOP, 3f, TypedValue.COMPLEX_UNIT_DIP)
+            }
+            if (layout == R.layout.widget_oboji_maly) return v
+            v.setTextViewText(R.id.water_goal, if (d.goal > 0) "z ${number(d.goal)}\u00a0ml" else "")
+            v.setTextViewText(R.id.steps_goal, if (d.stepGoal > 0) "z ${number(d.stepGoal)}" else "")
+            if (layout == R.layout.widget_oboji_siroky) {
+                for (id in listOf(R.id.water_goal, R.id.steps_goal)) v.setViewVisibility(id, if (more) View.VISIBLE else View.GONE)
+                return v
+            }
+            v.setViewVisibility(R.id.bottle, if (more) View.VISIBLE else View.GONE)
+            v.setTextViewText(R.id.level, d.levelText(", "))
+            v.setViewVisibility(R.id.level, if (more && d.level != null) View.VISIBLE else View.GONE)
+            d.bottle(v)
+            return v
+        }
+
+        /** Jen pití, nebo jen kroky. size: 0 jen číslo, 1 číslo a cíl, 2 vše v úzkém, 3 vše. */
+        private fun one(ctx: Context, size: Int, kind: Kind): RemoteViews {
             val v = RemoteViews(ctx.packageName, R.layout.widget)
+            val d = Values(ctx)
+            val walk = kind == Kind.STEPS
             val full = size >= 2
+            open(ctx, v)
             if (size == 2) {
                 v.setInt(R.id.level, "setMaxLines", 3)
                 v.setViewLayoutWidth(R.id.bottle, 40f, TypedValue.COMPLEX_UNIT_DIP)
                 v.setTextViewTextSize(R.id.goal, TypedValue.COMPLEX_UNIT_DIP, 12f)
             }
-            v.setOnClickPendingIntent(android.R.id.background, PendingIntent.getActivity(ctx, 0, Intent(ctx, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
             if (!full) {
                 val p = (8 * ctx.resources.displayMetrics.density).toInt()
-                v.setViewPadding(android.R.id.background, p * 2, p, p * 2, p)
+                val side = if (size == 0) p else p * 2
+                v.setViewPadding(android.R.id.background, side, p, side, p)
                 v.setViewLayoutWidth(R.id.bottle, 24f, TypedValue.COMPLEX_UNIT_DIP)
                 v.setViewLayoutHeight(R.id.drunk, 24f, TypedValue.COMPLEX_UNIT_DIP)
                 v.setTextViewTextSize(R.id.goal, TypedValue.COMPLEX_UNIT_DIP, 12f)
                 if (size == 0) v.setViewVisibility(R.id.goal, View.GONE)
             }
-            val d = runCatching { JSONObject(prefs(ctx).getString("data", "")!!) }.getOrNull()
-            val today = LocalDate.now()
-            val drunk = if (d != null && d.optString("day") == today.toString()) d.optDouble("ml", 0.0) else 0.0
-            val goal = d?.optDouble("goal", 0.0) ?: 0.0
-            v.setTextViewText(R.id.drunk, if (d == null) "–" else number(drunk))
-            v.setTextViewText(R.id.goal, if (d == null) "Otevřete aplikaci" else "z ${number(goal)}\u00a0ml")
-            v.setProgressBar(R.id.bar, 1000, if (goal > 0) (drunk / goal * 1000).toInt().coerceIn(0, 1000) else 0, false)
-            v.setViewVisibility(R.id.bar, if (full && d != null) View.VISIBLE else View.GONE)
-            val level = d?.optDouble("level") ?: Double.NaN // bez kalibrace hladina chybí
-            val part = if (level.isNaN()) 0.0 else (level / d!!.optDouble("capacity", 1.0)).coerceIn(0.0, 1.0)
-            // Obrázek je vysoký 166 dílků, voda v něm sahá 6 až 130 dílků nad spodní okraj.
-            // Prázdná je 1, ne 0: nově vytvořený obrázek má úroveň 0 a nastavení téže hodnoty by nic nepřekreslilo.
-            v.setInt(R.id.bottle, "setImageLevel", if (part > 0) ((6 + 124 * part) / 166 * 10000).toInt() else 1)
-            var text = ""
-            if (!level.isNaN()) {
-                val at = Instant.ofEpochMilli(d!!.optLong("at")).atZone(ZoneId.systemDefault())
-                text = "V láhvi ${number(level)}\u00a0ml" + (if (size == 2) "\n" else ", ") + at.format(DateTimeFormatter.ofPattern(if (at.toLocalDate() == today) "H:mm" else "d. M."))
-            }
+            val value = if (walk) d.steps else d.drunk
+            val goal = if (walk) d.stepGoal else d.goal
+            val text = if (walk) d.stepsText else d.levelText(if (size == 2) "\n" else ", ")
+            v.setTextViewText(R.id.drunk, value?.let { number(it) } ?: "–")
+            v.setTextViewText(R.id.goal, when {
+                walk && value == null && Steps.state(ctx) == "none" -> "Kroky nejsou dostupné"
+                walk && value == null && Steps.state(ctx) == "ask" -> "Povolte kroky v\u00a0aplikaci"
+                d.data == null -> "Otevřete aplikaci"
+                walk -> if (goal > 0) "z ${number(goal)}\u00a0kroků" else "kroků"
+                else -> "z ${number(goal)}\u00a0ml"
+            })
+            v.setProgressBar(R.id.bar, 1000, part(value, goal), false)
+            v.setViewVisibility(R.id.bar, if (full && d.data != null) View.VISIBLE else View.GONE)
             v.setTextViewText(R.id.level, text)
             v.setViewVisibility(R.id.level, if (full && text != "") View.VISIBLE else View.GONE)
-            v.setContentDescription(R.id.bottle, if (level.isNaN()) "Hladina není známá" else "V láhvi ${number(level)} ml")
+            if (walk) {
+                v.setImageViewResource(R.id.bottle, R.drawable.widget_kroky)
+                v.setContentDescription(R.id.bottle, "Kroky")
+                v.setColorStateList(R.id.bar, "setProgressTintList", R.color.move)
+            } else d.bottle(v)
             return v
         }
     }
@@ -89,3 +191,8 @@ open class Widget : AppWidgetProvider() {
 class Widget21 : Widget()
 class Widget22 : Widget()
 class Widget41 : Widget()
+open class StepsWidget21 : Widget() { override val kind = Kind.STEPS }
+class StepsWidget22 : StepsWidget21()
+open class BothWidget21 : Widget() { override val kind = Kind.BOTH }
+class BothWidget32 : BothWidget21()
+class BothWidget41 : BothWidget21()

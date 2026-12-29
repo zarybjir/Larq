@@ -166,7 +166,7 @@ const Core = (() => {
     const p = d.phone || {}, f = d.filter, data = {
       bottle: d.bottle && /^([0-9A-F]{2}:){5}[0-9A-F]{2}$/.test(d.bottle.addr) ? { addr: d.bottle.addr, name: String(d.bottle.name || '').slice(0, 60) } : null,
       capacity: n(d.capacity, 200, 3000, 680), goal: n(d.goal, 500, 6000, 2000), minDrink: n(d.minDrink, 10, 200, 30),
-      cal: d.cal && d.cal.key === 'mm' && points.length >= 3 ? { key: 'mm', points, curve: curve(points), error: error(points), at: n(d.cal.at, 0, T, 0) } : null,
+      cal: d.cal && d.cal.key === 'mm' && points.length >= 3 ? { key: 'mm', points, curve: curve(points), error: error(points), at: n(d.cal.at, 0, T, 0), ...(d.cal.kept ? { kept: true } : {}) } : null,
       level: n(d.level, 0, 3000, null), levelAt: n(d.levelAt, 0, T, 0), cursor: n(d.cursor, 0, T / 1000, null),
       log: arr(d.log).filter(x => x && n(x.ts, 1, T, 0) && n(x.ml, 1, 3000, 0)).map(x => ({ ts: x.ts, ml: x.ml, ...(x.hand ? { hand: 1 } : {}), ...(Object.hasOwn(KINDS, x.kind) ? { kind: x.kind } : {}) })),
       cfg: c && typeof c === 'object' ? { remind: !!c.remind, every: n(c.every, 1, 1440, 60), mode: c.mode === 1 ? 1 : 2, color, night: ['off', 'auto', 'on'].includes(c.night) ? c.night : 'off', from: n(c.from, 0, DAY - 1, 79200), to: n(c.to, 0, DAY - 1, 25200),
@@ -376,6 +376,18 @@ const Core = (() => {
     return raw >= lo - m && raw <= hi + m
   }
 
+  // Obvyklá vzdálenost hladiny u láhve 680 ml, zaokrouhlená. Slouží jen ke kontrole kalibrace, měření se počítá z vlastních bodů.
+  const USUAL = [[0, 211], [50, 202], [100, 189], [200, 157], [300, 120], [450, 78], [600, 42], [680, 19]]
+  /** Obvyklá vzdálenost v mm pro objem, null pro jinou velikost láhve. */
+  function usual(ml, capacity) {
+    if (capacity < 640 || capacity > 720 || !(ml >= 0)) return null
+    const i = Math.max(1, USUAL.findIndex(p => p[0] >= ml)), [a, b] = ml > 680 ? USUAL.slice(-2) : [USUAL[i - 1], USUAL[i]]
+    return Math.max(5, Math.round(a[1] + (b[1] - a[1]) * (ml - a[0]) / (b[0] - a[0])))
+  }
+  /** Kalibrační body, které se od obvyklých hodnot liší víc, než dělá rozdíl mezi kusy. Dno prázdné láhve odráží hůř, má větší toleranci. */
+  const odd = (points, capacity) => points.map(p => ({ ...p, usual: usual(p.ml, capacity) }))
+    .filter(p => p.usual !== null && Math.abs(p.raw - p.usual) > (p.ml < 30 ? 25 : 15))
+
   /** Odhad chyby: každý vnitřní bod se spočítá z ostatních. Vrací největší odchylku v ml. */
   function error(points) {
     const s = [...points].sort((a, b) => a.raw - b.raw)
@@ -419,7 +431,7 @@ const Core = (() => {
   /** Údaje pro widget na ploše. Den je místní, aby widget sám poznal půlnoc. */
   function summary(S, now) {
     const known = S.cal && S.level !== null
-    return { day: dayKey(now), ml: Math.round(total(S.log, now)), goal: S.goal, capacity: S.capacity, ...(known ? { level: Math.round(S.level), at: S.levelAt } : {}) }
+    return { day: dayKey(now), ml: Math.round(total(S.log, now)), goal: S.goal, capacity: S.capacity, steps: S.target.steps, ...(known ? { level: Math.round(S.level), at: S.levelAt } : {}) }
   }
 
   // ---- pohyb, váha a grafy ----
@@ -472,6 +484,6 @@ const Core = (() => {
     return Object.fromEntries(Object.entries(all).sort(([a], [b]) => a < b ? -1 : 1).slice(-400))
   }
 
-  return { LOG_LIMIT, bytes, median, fields, proto, request, command, response, toBottle, toLocal, wanted, current, same, planned, level, effective, KINDS, counted, total, inside, notices, backup, restore, FILTERS, filterUse, dayKey, summary, MOVES, series, weekly, stats, scale, mergeSteps, signals, drifts, rank, curve, toMl, plausible, error, settle, step, plan }
+  return { usual, odd, LOG_LIMIT, bytes, median, fields, proto, request, command, response, toBottle, toLocal, wanted, current, same, planned, level, effective, KINDS, counted, total, inside, notices, backup, restore, FILTERS, filterUse, dayKey, summary, MOVES, series, weekly, stats, scale, mergeSteps, signals, drifts, rank, curve, toMl, plausible, error, settle, step, plan }
 })()
 if (typeof module !== 'undefined') module.exports = Core

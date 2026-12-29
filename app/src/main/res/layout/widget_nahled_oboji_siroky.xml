@@ -1,0 +1,27 @@
+<!-- Náhled v nabídce widgetů, jen ukázkové hodnoty. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@android:id/background"
+    android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="horizontal" android:gravity="center_vertical"
+    android:background="@drawable/widget_karta" android:clipToOutline="true" android:paddingHorizontal="16dp" android:paddingVertical="6dp">
+    <LinearLayout android:id="@+id/water_part" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center_vertical" android:orientation="horizontal">
+        <ImageView android:layout_width="24dp" android:layout_height="24dp" android:src="@drawable/widget_kapka" />
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="8dp" android:orientation="vertical">
+            <TextView android:id="@+id/water" android:text="1 250" android:layout_width="match_parent" android:layout_height="wrap_content" android:maxLines="1" android:includeFontPadding="false"
+                android:textColor="@color/ink" android:textSize="18dp" android:textStyle="bold" />
+            <TextView android:id="@+id/water_goal" android:text="z 2 000 ml" android:layout_height="wrap_content" android:maxLines="1" android:includeFontPadding="false"
+                android:textColor="@color/dim" android:textSize="12dp" android:layout_width="match_parent" android:layout_marginTop="1dp" />
+            <ProgressBar android:id="@+id/water_bar" android:max="1000" android:progress="625" style="@android:style/Widget.ProgressBar.Horizontal" android:layout_height="6dp"
+                android:progressDrawable="@drawable/widget_cil" android:layout_width="match_parent" android:layout_marginTop="4dp" />
+        </LinearLayout>
+    </LinearLayout>
+    <LinearLayout android:id="@+id/steps_part" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:gravity="center_vertical" android:orientation="horizontal" android:layout_marginStart="16dp">
+        <ImageView android:layout_width="24dp" android:layout_height="24dp" android:src="@drawable/widget_kroky" />
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="8dp" android:orientation="vertical">
+            <TextView android:id="@+id/steps" android:text="6 420" android:layout_width="match_parent" android:layout_height="wrap_content" android:maxLines="1" android:includeFontPadding="false"
+                android:textColor="@color/ink" android:textSize="18dp" android:textStyle="bold" />
+            <TextView android:id="@+id/steps_goal" android:text="z 8 000" android:layout_height="wrap_content" android:maxLines="1" android:includeFontPadding="false"
+                android:textColor="@color/dim" android:textSize="12dp" android:layout_width="match_parent" android:layout_marginTop="1dp" />
+            <ProgressBar android:id="@+id/steps_bar" android:max="1000" android:progress="802" style="@android:style/Widget.ProgressBar.Horizontal" android:layout_height="6dp"
+                android:progressDrawable="@drawable/widget_cil_kroky" android:layout_width="match_parent" android:layout_marginTop="4dp" />
+        </LinearLayout>
+    </LinearLayout>
+</LinearLayout>

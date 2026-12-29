@@ -1,0 +1,17 @@
+<!-- Náhled v nabídce widgetů, jen ukázkové hodnoty. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@android:id/background"
+    android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="horizontal" android:gravity="center_vertical"
+    android:background="@drawable/widget_karta" android:clipToOutline="true" android:padding="12dp">
+    <ImageView android:id="@+id/bottle" android:layout_width="50dp" android:layout_height="match_parent"
+        android:scaleType="fitCenter" android:src="@drawable/widget_kroky" />
+    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:layout_marginStart="12dp" android:orientation="vertical">
+        <TextView android:id="@+id/drunk" android:text="6 420" android:layout_width="match_parent" android:layout_height="38dp" android:gravity="center_vertical" android:maxLines="1"
+            android:textColor="@color/ink" android:autoSizeTextType="uniform" android:autoSizeMinTextSize="14sp" android:autoSizeMaxTextSize="32sp" android:textStyle="bold" android:includeFontPadding="false" />
+        <TextView android:id="@+id/goal" android:text="z 8 000 kroků" android:layout_width="match_parent" android:layout_height="wrap_content" android:maxLines="2"
+            android:ellipsize="end" android:textColor="@color/ink" android:textSize="14sp" />
+        <ProgressBar android:id="@+id/bar" android:max="1000" android:progress="802" style="@android:style/Widget.ProgressBar.Horizontal" android:layout_width="match_parent" android:layout_height="8dp"
+            android:layout_marginTop="8dp" android:layout_marginBottom="6dp" android:progressDrawable="@drawable/widget_cil_kroky" />
+        <TextView android:id="@+id/level" android:text="Stav v 10:30" android:layout_width="match_parent" android:layout_height="wrap_content" android:maxLines="2"
+            android:ellipsize="end" android:textColor="@color/dim" android:textSize="12sp" />
+    </LinearLayout>
+</LinearLayout>

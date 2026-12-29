@@ -12,7 +12,7 @@ const E=o=>setTimeout(()=>window.event_(o),50);
 const vi=n=>{const o=[];do{o.push(n%128+(n>=128?128:0));n=Math.floor(n/128)}while(n);return o};
 const u4=n=>[n&255,n>>>8&255,n>>>16&255,n>>>24], sub=(f,b)=>[f*8+2,...vi(b.length),...b], tx=s=>[...s].map(c=>c.charCodeAt(0));
 W.skew=90000;W.ui=0;W.saving=0;W.open=false;const clock=()=>Date.now()-W.skew; // hodiny láhve jdou o 90 s pozadu
-const mm=()=>W.blind?90:Math.round(230-0.2*W.ml-0.00008*W.ml*W.ml)+[0,1,-1,2][W.n++%4];
+const mm=()=>W.blind?90:Math.round(Core.usual(W.ml,680))+(W.off||0)+[0,1,-1,2][W.n++%4];
 window.lid=ml=>{W.ml=ml;W.log.push({ts:Math.floor(clock()/1000),k:3,mm:mm()})}; // zavření víčka = láhev změří sama
 const send=(id,name,body)=>{const a=name?sub(3,[...sub(1,tx('type.googleapis.com/ResponseGetCap'+name)),...sub(2,body)]):[];
  if(a.length>175)throw Error('odpoved delsi nez 182 B');
@@ -41,8 +41,8 @@ window.Android={version:()=>'1',widget(t){W.widget=JSON.parse(t)},pinWidget(n){W
  scan(){E({t:'scan',on:true});E({t:'found',addr:'AA',name:'LARQ_test',rssi:-50});E({t:'found',addr:'BB',name:'LARQ_jina',rssi:-60})},
  stopScan(){},connect(){E({t:'scan',on:false});E({t:'state',s:'connecting'});setTimeout(()=>{if(W.asleep)return;W.on=true;event_({t:'state',s:'on'});event_({t:'value',uuid:'00002a19-0000-1000-8000-00805f9b34fb',hex:'57',ts:Date.now()});event_({t:'value',uuid:'00002a28-0000-1000-8000-00805f9b34fb',hex:'312e303430',ts:Date.now()})},300)},
  disconnect(){W.on=false;clearInterval(W.seek);E({t:'state',s:'off'})},update(){},save(t){W.saved=t},
- load:()=>localStorage.telefon||'',store:t=>{localStorage.telefon=t;return true},schedule(m){W.minutes=m},background:()=>!!window.POZADI,notes:[],
- notify(...a){this.notes.push(a)},done(){W.done=true;W.on=false},allowNotices(){E({t:'notices',on:!W.deny})},saveData(t,n){W.backup=[t,n]},openData(){E({t:'restore',text:W.file})}};
+ load:()=>localStorage.telefon||'',store:t=>{localStorage.telefon=t;return true},schedule(m,n,from,to){W.minutes=m;W.name=n;W.quiet=[from,to];W.plans=(W.plans||0)+1},background:()=>!!window.POZADI,notes:[],
+ notify(...a){this.notes.push(a)},done(ok){W.done=true;W.ok=ok;W.on=false},allowNotices(){E({t:'notices',on:!W.deny})},saveData(t,n){W.backup=[t,n]},openData(){E({t:'restore',text:W.file})}};
 '''
 with sync_playwright() as p:
     b=p.chromium.launch(channel='chrome')
@@ -60,13 +60,23 @@ with sync_playwright() as p:
                 pg.evaluate(f'lid({ml})'); tick(6000)
                 if ml==460: shot('krok')
                 pg.click('button:has-text("Změřit")'); tick(16000)
+                if pg.is_visible('text=Použít přesto'):
+                    assert pg.evaluate('W.blind'), 'správné měření se nesmí označit jako odlišné'
+                    if ml==0: shot('odlisny')
+                    pg.click('text=Použít přesto')
         # cizí zařízení se zapomene
         pg.evaluate("S.bottle={addr:'CC',name:'TV'};event_({t:'state',s:'off',other:true,error:'x'})"); assert pg.evaluate('S.bottle')is None
         pg.click('text=Hledat láhev'); tick(500); shot('vyber'); pg.click('ul button >> nth=0'); tick(1000)
         # světlý režim: měření na dotaz, tmavý: nejdřív neúspěch, potom jen měření po zavření víčka
         if scheme=='dark':
             pg.evaluate('W.blind=true'); cal(); shot('nenalezeno'); pg.evaluate('W.blind=false;W.noTof=true'); pg.click('text=Ukončit'); tick(2000)
-        cal(); shot('kalibrace')
+        # chybné měření: upozorní, po opakování pokračuje bez označení
+        if scheme=='light':
+            pg.click('nav >> text=Láhev'); pg.click('[data-v=kal]'); pg.click('text=Začít'); pg.evaluate('W.off=-60;lid(0)'); tick(6000); pg.click('button:has-text("Změřit")'); tick(16000)
+            assert pg.is_visible('text=obvykle je to asi 211 mm') and pg.evaluate('draft.i')==0; pg.evaluate('W.off=0'); pg.click('text=Změřit znovu'); tick(16000); assert pg.evaluate('draft.i')==1; pg.click('text=Zrušit')
+        cal(); shot('kalibrace'); assert pg.evaluate('S.cal.kept')is None and not pg.is_visible('text=obvykle')
+        pg.evaluate('S.cal.points[2].raw+=30;draw()'); assert pg.is_visible('text=Označené body'); shot('kalibrace-odlisna'); pg.click('nav >> text=Dnes'); assert pg.is_visible('text=vypadá nepřesně')
+        pg.click('text=Zkontrolovat kalibraci'); pg.click('text=Ponechat bez upozornění'); pg.click('nav >> text=Dnes'); assert not pg.is_visible('text=vypadá nepřesně'); pg.evaluate('S.cal.points[2].raw-=30;delete S.cal.kept;draw()')
         print(scheme,'kalibrace',pg.evaluate('S.cal&&[S.cal.points.map(p=>p.raw),S.cal.error,S.level]'))
         pg.click('nav >> text=Dnes'); tick(6000)
         assert pg.evaluate('S.log.length')==0, 'odlévání při kalibraci se nesmí počítat'
@@ -162,7 +172,7 @@ with sync_playwright() as p:
         assert pg.evaluate('Core.total(S.log,Date.now())')==sum0+200 and pg.is_visible('text=200 ml, čaj'); shot('napoje')
         pg.click('nav >> text=Nastavení'); pg.select_option('[data-phone=sync]','0'); shot('nastaveni-vychozi'); assert not pg.is_visible('text=Připomenout pití')
         pg.locator('.sizes').scroll_into_view_if_needed(); pg.evaluate('scrollBy(0,250)'); tick(5000); shot('widget'); pg.click('.sizes >> text=4×1'); assert pg.evaluate('W.pinned=="4x1"&&JSON.stringify(W.widget)===JSON.stringify(Core.summary(S,Date.now()))&&W.widget.level>0')
-        pg.select_option('[data-phone=sync]','30'); assert pg.evaluate('W.minutes')==30
+        pg.select_option('[data-phone=sync]','30'); assert pg.evaluate('[W.minutes,W.name]')==[30,'LARQ_test'] and pg.is_visible('text=nejvýš jednou za 30 minut')
         pg.evaluate('W.deny=true'); pg.select_option('[data-phone=remind]','60'); tick(500); assert pg.evaluate('S.phone.remind')==0 and pg.is_visible('text=nejsou povolená')
         pg.evaluate('W.deny=false'); pg.select_option('[data-phone=remind]','60'); tick(500); pg.check('[data-phone=care]'); tick(500)
         assert pg.evaluate('S.phone')=={'sync':30,'remind':60,'care':True}; pg.evaluate('scrollTo(0,250)'); tick(5000); shot('nastaveni')
@@ -177,15 +187,27 @@ with sync_playwright() as p:
             for _ in range(110):
                 if bg.evaluate('!!W.done'): break
                 bg.clock.run_for(500)
-            r=bg.evaluate('[!!W.done,Android.notes.map(x=>x.slice(0,3)),S.log.length,document.getElementById("view").innerHTML]'); bg.close(); return r
+            r=bg.evaluate('[!!W.done&&W.ok===(state==="on"),Android.notes.map(x=>x.slice(0,3)),S.log.length,document.getElementById("view").innerHTML]'); bg.close(); return r
         mm=pg.evaluate('S.cal.points.map(p=>p.raw)'); t=now//1000
         r=job(2,[{'ts':t+1200,'k':3,'mm':mm[-1]},{'ts':t+1800,'k':3,'mm':mm[2]}]); print('pozadi',r[:3],'dnes',pg.evaluate('Core.total(JSON.parse(localStorage.telefon).log,Date.now())'),n)
         assert r[0] and r[2]==n+1 and [x[0] for x in r[1]]==[1,3] and r[3]=='', 'nové pití, po 1,5 h připomínka, opotřebený filtr'
         r=job(2.2,[]); assert r[0] and r[1]==[], 'neopakuje se hned'
         r=job(3.5,[],'W.asleep=true;'); print('mimo dosah',r[1]); assert r[0] and 'nebyla v dosahu' in r[1][0][2]
         r=job(13,[]); assert r[0] and r[1]==[], 'v noci ticho'
+        # noční klid se nenačítá, ráno se pití doplní do správných dní
+        assert pg.evaluate('[W.quiet,quiet(S.cfg)]')==[[81000,26100],{'from':81000,'to':26100}]
+        keep=pg.evaluate('localStorage.telefon'); pg.evaluate('(d=>{d.log.unshift({ts:Date.now()-500*864e5,ml:7},{ts:Date.now()-300*864e5,ml:8});localStorage.telefon=JSON.stringify(d)})(JSON.parse(localStorage.telefon))'); before=pg.evaluate('JSON.parse(localStorage.telefon).log'); at=lambda d,h,m:pg.evaluate('a=>+new Date(2026,11,...a)/1000',[d,h,m])
+        u=lambda ml:round(pg.evaluate('ml=>Core.usual(ml,680)',ml))
+        hours=(at(29,7,45)*1000-now)/3600000
+        r=job(hours,[{'ts':at(28,22,40),'k':3,'mm':u(680)},{'ts':at(28,23,30),'k':3,'mm':u(500)},{'ts':at(29,3,0),'k':3,'mm':u(300)}])
+        assert [x['ml'] for x in pg.evaluate('JSON.parse(localStorage.telefon).log')][:2]==[8,before[2]['ml']], 'rok historie zůstává'
+        new=pg.evaluate('JSON.parse(localStorage.telefon).log')[len(before)-1:]; print('ráno',[(pg.evaluate('t=>new Date(t).toLocaleString("cs-CZ")',x['ts']),x['ml']) for x in new])
+        assert r[0] and [round(x['ts']/1000) for x in new][-2:]==[at(28,23,30),at(29,3,0)] and abs(new[-2]['ml']-180)<15 and abs(new[-1]['ml']-200)<15
+        assert pg.evaluate('x=>Math.round(Core.total(JSON.parse(localStorage.telefon).log,x))',at(29,8,0)*1000)==new[-1]['ml'], 'pití po půlnoci patří do nového dne'
+        pg.evaluate('t=>{localStorage.telefon=t}',keep)
         hide(False); tick(1500); assert pg.evaluate('S.log.length')==n+1, 'obrazovka převezme data z pozadí'
-        pg.click('nav >> text=Nastavení'); pg.click('text=Uložit zálohu'); assert pg.evaluate('W.backup[1]').startswith('hladina-zaloha-2026-12-28')
+        plans=pg.evaluate('W.plans'); assert pg.evaluate('save();save();W.plans')==plans, 'beze změny se neplánuje znovu'
+        pg.click('nav >> text=Nastavení'); pg.click('text=Uložit zálohu'); assert pg.evaluate('W.backup[1]').startswith('hladina-zaloha-2026-12-29')
         pg.evaluate('act.del(0)')  # hodiny jsou po nočním testu už v dalším dni, seznam Dnes je prázdný
         pg.evaluate("W.file='nesmysl'"); pg.click('text=Obnovit ze zálohy'); tick(500); assert pg.is_visible('text=není záloha')
         pg.evaluate('W.file=W.backup[0]'); pg.click('text=Obnovit ze zálohy'); tick(5000); pg.evaluate('scrollTo(0,600)'); shot('zaloha'); pg.click('button:text-is("Obnovit")'); tick(500)

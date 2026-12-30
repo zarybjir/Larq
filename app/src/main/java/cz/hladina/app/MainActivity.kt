@@ -127,7 +127,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun readSteps(days: Int) = Steps.read(this, days) { send(it); Widget.plan(this) }
+    private fun readSteps(days: Int) = Steps.read(this, days) { send(it); Widget.plan(this) }.also { Steps.exercises(this, days) { e -> send(e) } }
     private fun count() = Counter.start(this) { e ->
         if (e != null) say("Počítání kroků se nepodařilo zapnout: ${e.message}")
         readSteps(30)
@@ -205,7 +205,7 @@ class MainActivity : Activity() {
             withLarq = larq
             @Suppress("DEPRECATION")
             startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
-                .setType("application/zip").putExtra(Intent.EXTRA_TITLE, "hladina-diagnostika.zip"), SAVE_REPORT)
+                .setType("application/zip").putExtra(Intent.EXTRA_TITLE, "kondice-diagnostika.zip"), SAVE_REPORT)
         }
         @Suppress("DEPRECATION")
         @JavascriptInterface fun saveData(text: String, name: String) = runOnUiThread {

@@ -1,4 +1,4 @@
-# Hladina
+# Kondice
 
 ## Účel
 Přesnější měření pití z láhve LARQ Bottle PureVis 2 pro jednoho uživatele. Plná náhrada aplikace LARQ kromě aktualizace firmwaru.
@@ -25,7 +25,7 @@ Vstup: vzdálenost hladiny v mm z historie láhve přes Bluetooth, protokol v PR
 - Widgety na ploše: pití (2×1, 2×2, 3×2, 4×1), kroky (2×1, 2×2), pití i kroky (2×1, 3×2, 4×1).
 - Oznámení v telefonu: připomínka pití, slabá baterie, filtr. Platí noční klid. Při blikání podle plánu má každá úroveň vlastní četnost oznámení a volbu zvuku.
 - Druhy nápojů u ručního zápisu.
-- Pohyb: kroky ze senzoru telefonu nebo z Health Connect, ruční zápis cvičení a váhy, denní cíle, cílová váha.
+- Pohyb: kroky ze senzoru telefonu nebo z Health Connect, aktivity z hodinek přes Health Connect, ruční zápis cvičení a váhy, denní cíle, cílová váha.
 - Grafy pití, kroků, cvičení a váhy za 7 dní, 30 dní, 3 měsíce a rok.
 - Záloha a obnova dat.
 - Export diagnostiky.
@@ -66,7 +66,7 @@ Vstup: vzdálenost hladiny v mm z historie láhve přes Bluetooth, protokol v PR
 - Láhev se vybije a ztratí čas: hodiny se seřídí, stará historie se nezapočítá znovu. Měření mezi vybitím a připojením se ztratí.
 - Spojení se při zkoušce blikání přeruší: původní nastavení zůstane uložené a vrátí se při příštím připojení.
 - Láhev spí nebo není v dosahu: po hledání aplikace čeká a připojí se, jakmile se láhev ozve.
-- Vybrané zařízení není láhev: Hladina se odpojí před prvním čtením a zařízení zapomene.
+- Vybrané zařízení není láhev: Kondice se odpojí před prvním čtením a zařízení zapomene.
 - Telefon není v dosahu: láhev bliká podle poslední zapsané úrovně.
 - Láhev není při načtení na pozadí v dosahu: připomínka to uvede.
 - Oznámení nejsou povolená: volba zůstane vypnutá.
@@ -81,7 +81,7 @@ Vstup: vzdálenost hladiny v mm z historie láhve přes Bluetooth, protokol v PR
 - 25. 12. 2026: firmware se nemění, přepočet probíhá v telefonu.
 - 25. 12. 2026: protokol je známý z definice v aplikaci LARQ. Aplikace posílá tři čtecí dotazy, hledání signálu v neznámých datech už nepoužívá.
 - 28. 12. 2026: na přání uživatele aplikace mění připomínky a noční klid láhve. Dřívější omezení jen na čtení tím končí, ostatní zápisy zůstávají blokované.
-- 28. 12. 2026: Hladina má aplikaci LARQ nahradit. Přebírá proto seřizování hodin, úsporný režim, čištění a filtr. Dřívější rozhodnutí hodiny nenastavovat a UV neovládat tím končí.
+- 28. 12. 2026: Kondice má aplikaci LARQ nahradit. Přebírá proto seřizování hodin, úsporný režim, čištění a filtr. Dřívější rozhodnutí hodiny nenastavovat a UV neovládat tím končí.
 - 28. 12. 2026: hodiny se posouvají jen dopředu a až po stažení historie. Posun zpět by v historii míchal staré a nové záznamy.
 - 28. 12. 2026: na pozadí běží stejná stránka jako na obrazovce, aby výpočty nebyly dvakrát. Data smí měnit vždy jen jedna, skrytá aplikace proto láhev uvolní.
 - 28. 12. 2026: nealkoholické nápoje se do cíle počítají celé, alkohol vůbec. Koeficienty aplikace LARQ známé nejsou.
@@ -91,6 +91,8 @@ Vstup: vzdálenost hladiny v mm z historie láhve přes Bluetooth, protokol v PR
 - 29. 12. 2026: láhev většinu času spí, pevný interval ji mine. Čekání na název běží v čipu Bluetooth, nápad z projektu albi005/bottle (kód bez licence se nepřebírá).
 - 29. 12. 2026: v nočním klidu se na pozadí nenačítá kvůli baterii. Noční měření zůstávají v historii láhve a ráno se stáhnou i s časem.
 - 29. 12. 2026: přepočet výrobce slouží jen ke kontrole kalibrace, objem se dál počítá z vlastních bodů.
+- 30. 12. 2026: aplikace se jmenuje Kondice (dříve Hladina). Označení balíčku, jméno APK a formát zálohy zůstávají kvůli aktualizacím a starším zálohám.
+- 30. 12. 2026: hodinky Samsung se čtou přes Samsung Health a Health Connect. Vlastní aplikace v hodinkách by znamenala druhou instalaci a vyšší spotřebu, Samsung Health Data SDK vyžaduje schválení od Samsungu.
 - 29. 12. 2026: kroky počítá i senzor telefonu přes Recording API (služby Google Play, první knihovna v aplikaci). Health Connect sám kroky u části telefonů neobsahuje. Vlastní služba by potřebovala stálé oznámení.
 - 29. 12. 2026: kroky ve widgetu obnovuje budík po 5 minutách, který telefon nebudí, a jen se zapnutým displejem. Spuštění přesně při rozsvícení by vyžadovalo stále běžící službu. Pravidelná obnova widgetu od Androidu je vypnutá, telefon budila. Načtení po ozvání láhve má odstup 10 minut.
 - 29. 12. 2026: kroky ve widgetu se se zavřenou aplikací čtou jen s povolením Androidu pro čtení na pozadí a mimo noční klid.

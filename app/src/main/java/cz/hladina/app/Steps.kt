@@ -8,13 +8,20 @@ import android.health.connect.AggregateRecordsRequest
 import android.health.connect.HealthConnectException
 import android.health.connect.HealthConnectManager
 import android.health.connect.LocalTimeRangeFilter
+import android.health.connect.ReadRecordsRequestUsingFilters
+import android.health.connect.ReadRecordsResponse
+import android.health.connect.TimeInstantRangeFilter
+import android.health.connect.datatypes.ExerciseSessionRecord
 import android.health.connect.datatypes.StepsRecord
 import android.os.Build
 import android.os.OutcomeReceiver
 import android.os.ext.SdkExtensions
+import org.json.JSONArray
 import org.json.JSONObject
+import java.time.Instant
 import java.time.LocalDate
 import java.time.Period
+import java.time.ZoneId
 
 /**
  * Denní součty kroků ze dvou zdrojů: senzor telefonu ([Counter]) a Health Connect, který je součástí Androidu 14 a novějšího
@@ -24,6 +31,9 @@ object Steps {
     const val PERMISSION = "android.permission.health.READ_STEPS"
     /** Čtení se zavřenou aplikací kvůli widgetu. Má ho Android 15 a novější, čtrnáctka jen po aktualizaci systému. */
     const val BACKGROUND = "android.permission.health.READ_HEALTH_DATA_IN_BACKGROUND"
+
+    /** Aktivity z hodinek a jiných aplikací. */
+    const val EXERCISE = "android.permission.health.READ_EXERCISE"
 
     /** Alespoň jeden zdroj funguje = on, žádný není možný = none, jinak ask. */
     fun state(ctx: Context): String {
@@ -36,7 +46,7 @@ object Steps {
     fun live(ctx: Context) = Counter.state(ctx) == "on" || health(ctx) == "on" && background(ctx) == "on"
 
     /** Stav zdrojů pro stránku. */
-    fun info(ctx: Context) = JSONObject().put("phone", Counter.state(ctx)).put("health", health(ctx)).put("always", background(ctx)).put("counts", counts())
+    fun info(ctx: Context) = JSONObject().put("phone", Counter.state(ctx)).put("health", health(ctx)).put("always", background(ctx)).put("moves", moves(ctx)).put("counts", counts())
 
     /** Health Connect: none = telefon to neumí, ask = chybí povolení, on = lze číst. */
     private fun health(ctx: Context) = when {
@@ -44,6 +54,9 @@ object Steps {
         ctx.checkSelfPermission(PERMISSION) == PackageManager.PERMISSION_GRANTED -> "on"
         else -> "ask"
     }
+
+    /** Čtení aktivit: none, ask, on jako u [health]. */
+    private fun moves(ctx: Context) = if (health(ctx) == "none") "none" else if (ctx.checkSelfPermission(EXERCISE) == PackageManager.PERMISSION_GRANTED) "on" else "ask"
 
     /** Čtení se zavřenou aplikací: none = telefon to neumí, ask = chybí povolení, on = lze číst. */
     fun background(ctx: Context) = when {
@@ -56,7 +69,7 @@ object Steps {
     fun counts() = Build.VERSION.SDK_INT >= 34 && SdkExtensions.getExtensionVersion(Build.VERSION_CODES.UPSIDE_DOWN_CAKE) >= 20
 
     /** Povolení, která ještě chybí a telefon je zná. */
-    fun missing(ctx: Context) = listOfNotNull(PERMISSION.takeIf { health(ctx) == "ask" }, BACKGROUND.takeIf { background(ctx) == "ask" }).toTypedArray()
+    fun missing(ctx: Context) = listOfNotNull(PERMISSION.takeIf { health(ctx) == "ask" }, EXERCISE.takeIf { moves(ctx) == "ask" }, BACKGROUND.takeIf { background(ctx) == "ask" }).toTypedArray()
 
     /** Posledních [days] dní včetně dneška. Výsledek: {t: steps, days: {RRRR-MM-DD: počet}}, dny bez údaje chybí. */
     fun read(ctx: Context, days: Int, done: (JSONObject) -> Unit) {
@@ -73,6 +86,27 @@ object Steps {
         done(JSONObject().put("t", "steps").put("state", state(ctx)).put("days", JSONObject(all)).apply {
             // Bez povolení na pozadí selže jen Health Connect, údaj ze senzoru platí.
             if (e != null) put("error", e.message ?: e.javaClass.simpleName)
+        })
+    }
+
+    /** Aktivity za posledních [days] dní: {t: moves, from, list: [{id, app, ts, end, type}]}, type podle ExerciseSessionType. Bez povolení nic nevrací. */
+    fun exercises(ctx: Context, days: Int, done: (JSONObject) -> Unit) {
+        if (moves(ctx) != "on") return
+        val from = LocalDate.now().minusDays(days - 1L).atStartOfDay(ZoneId.systemDefault()).toInstant()
+        runCatching { page(ctx, from, -1, JSONArray(), done) }.onFailure { done(JSONObject().put("t", "moves").put("error", it.message ?: it.javaClass.simpleName)) }
+    }
+
+    @TargetApi(34)
+    private fun page(ctx: Context, from: Instant, token: Long, list: JSONArray, done: (JSONObject) -> Unit) {
+        val request = ReadRecordsRequestUsingFilters.Builder(ExerciseSessionRecord::class.java).setPageSize(500)
+            .setTimeRangeFilter(TimeInstantRangeFilter.Builder().setStartTime(from).setEndTime(Instant.now()).build()).apply { if (token != -1L) setPageToken(token) }.build()
+        ctx.getSystemService(HealthConnectManager::class.java).readRecords(request, ctx.mainExecutor, object : OutcomeReceiver<ReadRecordsResponse<ExerciseSessionRecord>, HealthConnectException> {
+            override fun onResult(r: ReadRecordsResponse<ExerciseSessionRecord>) {
+                for (x in r.records) list.put(JSONObject().put("id", x.metadata.id).put("app", x.metadata.dataOrigin.packageName ?: "").put("ts", x.startTime.toEpochMilli()).put("end", x.endTime.toEpochMilli()).put("type", x.exerciseType))
+                if (r.nextPageToken != -1L && list.length() < 5000) page(ctx, from, r.nextPageToken, list, done)
+                else done(JSONObject().put("t", "moves").put("from", from.toEpochMilli()).put("list", list))
+            }
+            override fun onError(e: HealthConnectException) = done(JSONObject().put("t", "moves").put("error", e.message ?: "kód ${e.errorCode}"))
         })
     }
 

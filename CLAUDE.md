@@ -1,4 +1,4 @@
-# Hladina
+# Kondice
 Aplikace pro Android, která měří pití z láhve LARQ PureVis 2 vlastní kalibrací místo výpočtu v aplikaci LARQ. Zadání a stav: SPEC.md.
 
 # Příkazy
@@ -6,7 +6,7 @@ Aplikace pro Android, která měří pití z láhve LARQ PureVis 2 vlastní kali
 - Jeden test: `node --test --test-name-pattern="křivka"`
 - Obrazovky se simulovanou láhví: `python3 nastroje/simulace.py` (Playwright a Chrome, snímky v /tmp)
 - Pohyb, váha a grafy: `python3 nastroje/pohyb.py`
-- Rozbor diagnostiky z telefonu: `node nastroje/rozbor.js hladina-diagnostika.zip`
+- Rozbor diagnostiky z telefonu: `node nastroje/rozbor.js kondice-diagnostika.zip`
 - APK: sestaví GitHub Actions po pushi do main a vydá ho jako Release. Místně `gradle assembleDebug`, jen pokud je k dispozici Android SDK.
 
 # Struktura
@@ -43,7 +43,7 @@ Aplikace pro Android, která měří pití z láhve LARQ PureVis 2 vlastní kali
 - Změna podpisu APK znamená odinstalaci, předtím je potřeba uložit zálohu.
 
 # Diagnostika
-`hladina-diagnostika.zip` (tlačítko Uložit diagnostiku) rozebere `nastroje/rozbor.js`. Obsah:
+`kondice-diagnostika.zip` (tlačítko Uložit diagnostiku) rozebere `nastroje/rozbor.js`. Obsah:
 - `scan.jsonl` a `scan-starsi.jsonl`: jedna událost na řádek, `ts` je čas v ms. Typy `t`: `start`, `adv` (reklamní paket), `services`, `desc` (popisek), `mtu`, `notify`, `ask` (odeslaný dotaz), `value` (`hex`, `push` = oznámení), `err`, `state` (`bond` 12 = spárováno), `seek` (začátek hledání láhve podle názvu), `wake` (láhev se ozvala se zavřenou aplikací), `mark` (značky `krok … začátek/konec` a `kalibrace <ml> začátek/konec`).
 - `zaznam.json`: `sluzby`, `kalibrace`, `rozpracovano`, `pozice` (kam je načtená historie), `posunHodin`, `nastaveni` (přání uživatele), `nastaveniLahve` (přečtené z láhve).
 - `larq/`: kód aplikace LARQ, jen k místnímu rozboru.

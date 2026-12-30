@@ -38,6 +38,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp "app/build/outputs/apk/$VARIANT/app-$VARIANT.apk" hladina.apk
-          NOTES="Hladina: měření vody v láhvi s vlastní kalibrací."
+          NOTES="Kondice: pití z láhve LARQ s vlastní kalibrací, kroky, aktivity a váha."
           if [ "$VARIANT" = debug ]; then NOTES="$NOTES Zkušební podpis: před instalací další verze je nutné appku odinstalovat."; fi
           gh release create "v$GITHUB_RUN_NUMBER" hladina.apk --target "$GITHUB_SHA" --latest --title "Verze $GITHUB_RUN_NUMBER" --notes "$NOTES"

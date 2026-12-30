@@ -174,7 +174,8 @@ const Core = (() => {
       filter: f && Object.hasOwn(FILTERS, f.type) && n(f.from, 1, T, 0) ? { type: f.type, from: f.from } : null,
       phone: { sync: n(p.sync, 0, 1440, 0), remind: n(p.remind, 0, 1440, 0), care: !!p.care },
       steps: mergeSteps({}, d.steps && typeof d.steps === 'object' ? d.steps : {}), white: !!d.white,
-      moves: arr(d.moves).filter(x => x && n(x.ts, 1, T, 0) && n(x.min, 1, 1440, 0)).map(x => ({ ts: x.ts, min: x.min, kind: Object.hasOwn(MOVES, x.kind) ? x.kind : 'jine' })),
+      moves: arr(d.moves).filter(x => x && n(x.ts, 1, T, 0) && n(x.min, 1, 1440, 0)).map(x => ({ ts: x.ts, min: x.min, kind: Object.hasOwn(MOVES, x.kind) ? x.kind : 'jine', ...(typeof x.id === 'string' && /^[\w-]{1,64}$/.test(x.id) ? { id: x.id } : {}) })),
+      hidden: arr(d.hidden).filter(x => typeof x === 'string' && /^[\w-]{1,64}$/.test(x)).slice(-300),
       weight: arr(d.weight).filter(x => x && n(x.ts, 1, T, 0) && n(x.kg, 20, 400, 0)).map(x => ({ ts: x.ts, kg: x.kg })),
       target: { steps: n(d.target && d.target.steps, 500, 100000, 8000), move: n(d.target && d.target.move, 1, 1440, 30), weight: n(d.target && d.target.weight, 20, 400, null) },
     }
@@ -478,12 +479,24 @@ const Core = (() => {
     return { lo: a, hi: ticks.at(-1), ticks }
   }
   /** Nové denní součty kroků z telefonu. Dny bez údaje nechá, jak byly, a drží nejvýš 400 dní. */
+  /** Druh aktivity podle čísla ExerciseSessionType z Androidu, ostatní jsou „jine“. */
+  const TYPES = { chuze: [53, 21, 40], beh: [33, 34], kolo: [4, 5], plavani: [48, 49], posilovani: [6, 8, 20, 45, 55], joga: [57, 27, 46] }
+  /**
+   * Doplní aktivity z Health Connect. Ruční zápisy zůstávají. Načtené (id) se od času from nahradí novým seznamem, tím se projeví i změny a smazání v telefonu.
+   * hidden = id aktivit smazaných v této aplikaci. Tutéž aktivitu mohou zapsat dvě aplikace, z překrytých zůstane delší.
+   */
+  function mergeMoves(old, list, from, hidden) {
+    const found = list.filter(x => x && typeof x.id === 'string' && x.ts > 0 && x.end - x.ts >= 30000 && !hidden.includes(x.id)).sort((a, b) => (b.end - b.ts) - (a.end - a.ts)), kept = []
+    for (const x of found) if (!kept.some(y => y.app !== x.app && Math.min(x.end, y.end) - Math.max(x.ts, y.ts) > (x.end - x.ts) / 2)) kept.push(x)
+    return [...old.filter(x => !x.id || x.ts < from), ...kept.map(x => ({ ts: x.ts, min: Math.min(1440, Math.round((x.end - x.ts) / 60000)), kind: (Object.entries(TYPES).find(t => t[1].includes(x.type)) || ['jine'])[0], id: x.id }))].sort((a, b) => a.ts - b.ts)
+  }
+
   function mergeSteps(old, days) {
     const all = { ...old }
     for (const [k, v] of Object.entries(days)) if (/^\d{4}-\d\d-\d\d$/.test(k) && Number.isFinite(v) && v >= 0 && v < 1e6) all[k] = Math.max(all[k] || 0, Math.round(v)) // jeden ze zdrojů mohl při čtení chybět
     return Object.fromEntries(Object.entries(all).sort(([a], [b]) => a < b ? -1 : 1).slice(-400))
   }
 
-  return { usual, odd, LOG_LIMIT, bytes, median, fields, proto, request, command, response, toBottle, toLocal, wanted, current, same, planned, level, effective, KINDS, counted, total, inside, notices, backup, restore, FILTERS, filterUse, dayKey, summary, MOVES, series, weekly, stats, scale, mergeSteps, signals, drifts, rank, curve, toMl, plausible, error, settle, step, plan }
+  return { usual, odd, LOG_LIMIT, bytes, median, fields, proto, request, command, response, toBottle, toLocal, wanted, current, same, planned, level, effective, KINDS, counted, total, inside, notices, backup, restore, FILTERS, filterUse, dayKey, summary, MOVES, series, weekly, stats, scale, mergeSteps, mergeMoves, signals, drifts, rank, curve, toMl, plausible, error, settle, step, plan }
 })()
 if (typeof module !== 'undefined') module.exports = Core

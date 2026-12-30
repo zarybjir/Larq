@@ -1,5 +1,5 @@
 'use strict'
-/* Rozbor diagnostiky z telefonu: node nastroje/rozbor.js hladina-diagnostika.zip (potřebuje unzip) */
+/* Rozbor diagnostiky z telefonu: node nastroje/rozbor.js kondice-diagnostika.zip (potřebuje unzip) */
 const { execFileSync } = require('node:child_process')
 const Core = require('../app/src/main/assets/core.js')
 
@@ -105,7 +105,7 @@ function report(events, codeUuids = new Map()) {
   const replies = of('value').filter(e => e.uuid.startsWith('6e400003')).map(e => ({ at: e.ts, ...Core.response(e.hex) }))
   p(`dotazů ${asked.size}, zodpovězeno ${replies.filter(r => asked.has(r.id)).length}`)
   for (const r of replies) {
-    const who = asked.has(r.id) ? 'Hladina' : 'LARQ', at = new Date(r.at).toISOString()
+    const who = asked.has(r.id) ? 'Kondice' : 'LARQ', at = new Date(r.at).toISOString()
     if (r.code !== 1) p(`${at} ${who}: kód ${r.code}`)
     if (r.what === 'TofState') p(`${at} ${who}: teď ${r.mm} mm, signál ${r.kcps}`)
     if (r.what === 'TimeSettings') p(`${at} ${who}: hodiny láhve ${new Date(r.ms).toISOString()}`)
@@ -143,5 +143,5 @@ function main(file) {
 module.exports = { lines, advert, sections, reactions, calibration, report }
 if (require.main === module) {
   if (process.argv[2]) main(process.argv[2])
-  else { console.error('Použití: node nastroje/rozbor.js hladina-diagnostika.zip'); process.exitCode = 1 }
+  else { console.error('Použití: node nastroje/rozbor.js kondice-diagnostika.zip'); process.exitCode = 1 }
 }

@@ -182,7 +182,7 @@ test('záloha: projde beze změny, poškozený nebo podvržený obsah ne', () =>
   const S = { bottle: { addr: 'C1:02:03:04:05:06', name: 'Láhev' }, capacity: 680, goal: 2100, minDrink: 30, cal: { key: 'mm', points, curve: C.curve(points), error: C.error(points), at: 5 },
     level: 300, levelAt: 7, cursor: 9, log: [{ ts: 1, ml: 100 }, { ts: 2, ml: 200, hand: 1, kind: 'caj' }],
     cfg: { remind: true, every: 90, mode: 2, color: [0, 1, 0], night: 'auto', from: 81000, to: 26100 }, filter: { type: 'essential', from: 3 }, phone: { sync: 30, remind: 60, care: true },
-    steps: { '2026-12-28': 7000 }, white: false, moves: [{ ts: 4, min: 30, kind: 'beh' }], weight: [{ ts: 6, kg: 80.5 }], target: { steps: 9000, move: 45, weight: null } }
+    steps: { '2026-12-28': 7000 }, white: false, moves: [{ ts: 4, min: 30, kind: 'beh' }], hidden: ['ab-9'], weight: [{ ts: 6, kg: 80.5 }], target: { steps: 9000, move: 45, weight: null } }
   assert.deepEqual(C.restore(C.backup(S, 11)), { at: 11, data: S })
   for (const x of ['', 'x', 'null', '{}', '{"hladina":1}', '[]']) assert.equal(C.restore(x), null)
   const bad = C.restore(JSON.stringify({ hladina: 1, data: { goal: '<b>', bottle: { addr: '"><script>' }, log: [null, { ts: 'x', ml: 1 }, { ts: 5, ml: 9e9 }, { ts: 5, ml: 10, kind: 'constructor' }],
@@ -275,4 +275,16 @@ test('kontrola kalibrace: obvyklá vzdálenost a odlišné body', () => {
   assert.equal(C.usual(300, 500), null); assert.equal(C.usual(300, 1000), null); assert.equal(C.usual(NaN, 680), null)
   const good = [[0, 230], [340, 112], [680, 30]].map(([ml, raw]) => ({ ml, raw }))
   assert.deepEqual(C.odd(good, 680), []); assert.deepEqual(C.odd([{ ml: 300, raw: 150 }, ...good], 680), [{ ml: 300, raw: 150, usual: 120 }]); assert.deepEqual(C.odd([{ ml: 300, raw: 150 }], 1000), [])
+})
+
+test('aktivity z hodinek: ruční zůstanou, načtené se nahradí, smazané se nevrátí', () => {
+  const m = 60000, t = 1e12, x = (id, at, min, type, app = 'a') => ({ id, app, ts: t + at * m, end: t + (at + min) * m, type })
+  const old = [{ ts: t + 5 * m, min: 20, kind: 'joga' }, { ts: t - 9e6, min: 30, kind: 'beh', id: 'starsi' }, { ts: t + m, min: 11, kind: 'kolo', id: 'zmizela' }]
+  const r = C.mergeMoves(old, [x('b', 100, 32, 33), x('c', 200, 45.4, 53), x('d', 300, 10, 51), x('h', 400, 10, 4), x('kratka', 500, 0.2, 4), null, { id: 5 }], t, ['h'])
+  assert.deepEqual(r.map(y => [y.id, y.min, y.kind]), [['starsi', 30, 'beh'], [undefined, 20, 'joga'], ['b', 32, 'beh'], ['c', 45, 'chuze'], ['d', 10, 'jine']])
+  assert.deepEqual(C.mergeMoves(r, [x('b', 100, 40, 33)], t, []).map(y => y.min), [30, 20, 40])
+  // tatáž aktivita ze dvou aplikací jednou, navazující a z jedné aplikace zvlášť
+  assert.deepEqual(C.mergeMoves([], [x('a1', 0, 60, 33), x('b1', 2, 55, 33, 'b'), x('b2', 61, 20, 4, 'b'), x('a2', 10, 10, 45)], t, []).map(y => y.id), ['a1', 'a2', 'b2'])
+  const S = { moves: [{ ts: 5, min: 30, kind: 'beh', id: 'ab-1' }, { ts: 6, min: 3, kind: 'beh', id: '<b>' }], hidden: ['ab-2', '<i>', 5] }, d = C.restore(C.backup(S, 1)).data
+  assert.deepEqual([d.moves, d.hidden], [[{ ts: 5, min: 30, kind: 'beh', id: 'ab-1' }, { ts: 6, min: 3, kind: 'beh' }], ['ab-2']])
 })

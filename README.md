@@ -1,5 +1,5 @@
-# Hladina
-Měření pití z láhve LARQ PureVis 2 s vlastní kalibrací. Neoficiální aplikace bez vazby na výrobce.
+# Kondice
+Pití z láhve LARQ PureVis 2 s vlastní kalibrací, kroky, aktivity a váha. Dřívější název Hladina zůstal v označení balíčku a jménu APK. Neoficiální aplikace bez vazby na výrobce.
 
 ## Instalace
 V telefonu otevřít Releases, stáhnout `hladina.apk` a nainstalovat. Další verze: Nastavení, Zkontrolovat aktualizaci.

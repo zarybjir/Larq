@@ -11,8 +11,9 @@ android {
         versionCode = (env["GITHUB_RUN_NUMBER"] ?: "1").toInt()
         versionName = env["GITHUB_RUN_NUMBER"] ?: "1"
         buildConfigField("String", "REPO", "\"${env["GITHUB_REPOSITORY"] ?: ""}\"")
+        // Aplikace se dřív jmenovala Hladina. Označení balíčku, jméno APK a klíč podpisu se nemění, jinak by se starší verze neaktualizovala.
         buildConfigField("String", "APK_NAME", "\"hladina.apk\"")
-        resValue("string", "app_name", "Hladina")
+        resValue("string", "app_name", "Kondice")
         resValue("color", "brand", "#0b6b78")
     }
     buildFeatures { buildConfig = true }

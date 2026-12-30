@@ -207,7 +207,7 @@ with sync_playwright() as p:
         pg.evaluate('t=>{localStorage.telefon=t}',keep)
         hide(False); tick(1500); assert pg.evaluate('S.log.length')==n+1, 'obrazovka převezme data z pozadí'
         plans=pg.evaluate('W.plans'); assert pg.evaluate('save();save();W.plans')==plans, 'beze změny se neplánuje znovu'
-        pg.click('nav >> text=Nastavení'); pg.click('text=Uložit zálohu'); assert pg.evaluate('W.backup[1]').startswith('hladina-zaloha-2026-12-29')
+        pg.click('nav >> text=Nastavení'); pg.click('text=Uložit zálohu'); assert pg.evaluate('W.backup[1]').startswith('kondice-zaloha-2026-12-29')
         pg.evaluate('act.del(0)')  # hodiny jsou po nočním testu už v dalším dni, seznam Dnes je prázdný
         pg.evaluate("W.file='nesmysl'"); pg.click('text=Obnovit ze zálohy'); tick(500); assert pg.is_visible('text=není záloha')
         pg.evaluate('W.file=W.backup[0]'); pg.click('text=Obnovit ze zálohy'); tick(5000); pg.evaluate('scrollTo(0,600)'); shot('zaloha'); pg.click('button:text-is("Obnovit")'); tick(500)

@@ -7,6 +7,8 @@ Aplikace pro Android, která měří pití z láhve LARQ PureVis 2 vlastní kali
 - Obrazovky se simulovanou láhví: `python3 nastroje/simulace.py` (Playwright a Chrome, snímky v /tmp)
 - Pohyb, váha a grafy: `python3 nastroje/pohyb.py`
 - Rozbor diagnostiky z telefonu: `node nastroje/rozbor.js kondice-diagnostika.zip`
+- Osobní APK se SDK: sestaví a vydá soukromé repo `Kondice-osobni` z větve uvedené v jeho workflow. Číslo verze určuje `VERZE`.
+- Zkušební APK vedle běžné aplikace: `ZKUSEBNI=1 gradle assembleDebug`. Veřejná podoba při přítomném SDK: `BEZ_SAMSUNG=1`.
 - APK: sestaví GitHub Actions po pushi do main a vydá ho jako Release. Místně `gradle assembleDebug`, jen pokud je k dispozici Android SDK.
 
 # Struktura
@@ -14,7 +16,8 @@ Aplikace pro Android, která měří pití z láhve LARQ PureVis 2 vlastní kali
 - `app/src/main/assets/index.html`: obrazovky a stav `S`. V telefonu se ukládá do `data.json` (`Android.load/store`), v prohlížeči do localStorage.
 - `Presence.kt`: čekání na láhev se zavřenou aplikací (hledání podle názvu v čipu Bluetooth), při nálezu spustí `SyncJob.now`. Po načtení má odstup `GAP` 10 minut, po nezdaru 5 minut. Při otevřené aplikaci čekání stojí, hledá `Ble.waitFor`. V nočním klidu stojí hledání i `SyncJob` (`Presence.rest`).
 - `Counter.kt`: kroky ze senzoru přes Recording API. Přihlášení (`subscribe`) může zahodit starší údaje, proto se čte jen od `since` a přičítá k `base`.
-- `Steps.kt`: slučuje senzor a Health Connect, pro den platí vyšší číslo. Health Connect se jen čte, se zavřenou aplikací jen s povolením `BACKGROUND` (Android 15, část čtrnáctek).
+- `Steps.kt`: slučuje senzor, Samsung Health a Health Connect, pro den platí vyšší číslo. Health Connect se jen čte, se zavřenou aplikací jen s povolením `BACKGROUND` (Android 15, část čtrnáctek).
+- `Samsung.kt` je dvakrát se stejnými funkcemi: `app/src/samsung` čte ze Samsung Health přes SDK, `app/src/bezsamsung` je prázdná náhrada. Vybírá `app/build.gradle.kts` podle toho, zda existuje `app/libs/samsung-health-data-api-1.1.0.aar`.
 - `Record.kt`: průběžný záznam do souboru `scan.jsonl`.
 - `nastroje/rozbor.js`: rozbor záznamu, výpočty bere z `core.js`.
 - `Ble.kt`: Bluetooth. `Bridge.kt`: společný most `Android.*`, uložení dat a oznámení. `MainActivity.kt`: obrazovka. `SyncJob.kt`: tatáž stránka na pozadí (`BG`), končí voláním `finish`. Události z telefonu jdou do `event_()`. `Updater.kt`: aktualizace z Releases.
@@ -24,6 +27,7 @@ Aplikace pro Android, která měří pití z láhve LARQ PureVis 2 vlastní kali
 - Commit a push jen na pokyn. Push do main rovnou vydá novou verzi.
 - Při změně rozhodnutí upravit SPEC.md.
 - Repozitář je veřejný. Nepatří do něj klíče, `podpis*`, diagnostika z láhve ani části aplikace LARQ.
+- Soubor Samsung Health Data SDK (`*.aar`) ani APK, které ho obsahuje, nepatří do repozitáře ani do Releases, licence zakazuje šíření.
 - Firmware láhve se nemění. Služby pro nahrání firmwaru (`Ble.isFirmware`) zůstávají vynechané.
 - Do láhve se zapisují jen zprávy z tabulky v PROTOKOL.md (dotazy, připomínky, noční klid, hodiny, úsporný režim, spuštění a zastavení čištění), hlídá to `Ble.isAllowed`. Další lze přidat, jen když je význam doložený z kódu aplikace LARQ nebo ze záznamu komunikace. Nikdy nezkoušet zápisy naslepo: víčko řídí UV-C lampu.
 

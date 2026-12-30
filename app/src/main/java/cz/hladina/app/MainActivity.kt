@@ -191,6 +191,11 @@ class MainActivity : Activity() {
         @JavascriptInterface fun steps(days: Int) = runOnUiThread { readSteps(days) }
         /** Vyžádá čtení kroků, výsledek přijde jako událost steps. */
         @JavascriptInterface fun allowSteps() = runOnUiThread { Steps.missing(this@MainActivity).let { if (it.isEmpty()) readSteps(30) else requestPermissions(it, ASK_STEPS) } }
+        /** Připojí nebo odpojí Samsung Health, výsledek přijde jako událost steps. */
+        @JavascriptInterface fun samsung(on: Boolean) = runOnUiThread {
+            if (!on) { Samsung.disconnect(this@MainActivity); readSteps(30) }
+            else Samsung.connect(this@MainActivity) { e -> if (e != null) say(e); readSteps(30) }
+        }
         /** Po odmítnutí Android dotaz znovu neukáže, povolit jde jen v jeho nastavení. */
         @JavascriptInterface fun stepsSettings() = runOnUiThread {
             runCatching { startActivity(Intent("android.health.connect.action.MANAGE_HEALTH_PERMISSIONS").putExtra(Intent.EXTRA_PACKAGE_NAME, packageName)) }
@@ -210,6 +215,9 @@ class MainActivity : Activity() {
                 }
             }
         }
+        /** Token pro aktualizace osobní verze, viz [Updater.access]. */
+        @JavascriptInterface fun updateAccess(): String = Updater.access(this@MainActivity)
+        @JavascriptInterface fun saveToken(token: String) = Updater.saveToken(this@MainActivity, token)
         @JavascriptInterface fun update() = Updater.run(this@MainActivity)
         @JavascriptInterface fun save(text: String, larq: Boolean) = runOnUiThread {
             report = text

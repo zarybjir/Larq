@@ -479,10 +479,14 @@ const Core = (() => {
     return { lo: a, hi: ticks.at(-1), ticks }
   }
   /** Nové denní součty kroků z telefonu. Dny bez údaje nechá, jak byly, a drží nejvýš 400 dní. */
-  /** Druh aktivity podle čísla ExerciseSessionType z Androidu, ostatní jsou „jine“. */
-  const TYPES = { chuze: [53, 21, 40], beh: [33, 34], kolo: [4, 5], plavani: [48, 49], posilovani: [6, 8, 20, 45, 55], joga: [57, 27, 46] }
+  /** Druh aktivity podle čísla ExerciseSessionType z Androidu nebo názvu ze Samsung Health, ostatní jsou „jine“. */
+  const TYPES = {
+    chuze: [53, 21, 40, 'WALKING', 'HIKING', 'BACKPACKING'], beh: [33, 34, 'RUNNING', 'TRACK_RUNNING', 'TREADMILL'], kolo: [4, 5, 'BIKING', 'MOUNTAIN_BIKING', 'STATIONARY_BIKING'],
+    plavani: [48, 49, 'POOL_SWIMMING', 'OPEN_WATER_SWIMMING'], joga: [57, 27, 46, 'YOGA', 'PILATES', 'STRETCHING'],
+    posilovani: [6, 8, 20, 45, 55, ...'WEIGHT_MACHINE CIRCUIT_TRAINING PUSH_UPS PULL_UPS SIT_UPS MOUNTAIN_CLIMBERS JUMPING_JACKS BURPEES BENCH_PRESS SQUATS LUNGES LEG_PRESSES LEG_EXTENSIONS LEG_CURLS BACK_EXTENSIONS LAT_PULLDOWNS DEADLIFTS SHOULDER_PRESSES FRONT_RAISES LATERAL_RAISES CRUNCH LEG_RAISES PLANK ARM_CURLS ARM_EXTENSIONS'.split(' ')],
+  }
   /**
-   * Doplní aktivity z Health Connect. Ruční zápisy zůstávají. Načtené (id) se od času from nahradí novým seznamem, tím se projeví i změny a smazání v telefonu.
+   * Doplní aktivity z Health Connect a Samsung Health. Ruční zápisy zůstávají. Načtené (id) se od času from nahradí novým seznamem, tím se projeví i změny a smazání v telefonu.
    * hidden = id aktivit smazaných v této aplikaci. Tutéž aktivitu mohou zapsat dvě aplikace, z překrytých zůstane delší.
    */
   function mergeMoves(old, list, from, hidden) {

@@ -5,3 +5,5 @@ build/
 podpis*
 *.zip
 *.jsonl
+# Samsung Health Data SDK: licence zakazuje další šíření
+*.aar

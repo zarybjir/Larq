@@ -283,6 +283,8 @@ test('aktivity z hodinek: ruční zůstanou, načtené se nahradí, smazané se 
   const r = C.mergeMoves(old, [x('b', 100, 32, 33), x('c', 200, 45.4, 53), x('d', 300, 10, 51), x('h', 400, 10, 4), x('kratka', 500, 0.2, 4), null, { id: 5 }], t, ['h'])
   assert.deepEqual(r.map(y => [y.id, y.min, y.kind]), [['starsi', 30, 'beh'], [undefined, 20, 'joga'], ['b', 32, 'beh'], ['c', 45, 'chuze'], ['d', 10, 'jine']])
   assert.deepEqual(C.mergeMoves(r, [x('b', 100, 40, 33)], t, []).map(y => y.min), [30, 20, 40])
+  // Samsung Health posílá místo čísla název druhu, totéž cvičení z Health Connect se nezapočítá podruhé
+  assert.deepEqual(C.mergeMoves([], [x('s1', 0, 30, 'RUNNING', 'samsung-sdk'), x('s2', 40, 30, 'POOL_SWIMMING', 'samsung-sdk'), x('s3', 80, 30, 'GOLF', 'samsung-sdk'), x('s4', 120, 5, 'PLANK', 'samsung-sdk'), x('hc', 0, 30, 33)], t, []).map(y => [y.id, y.kind]), [['s1', 'beh'], ['s2', 'plavani'], ['s3', 'jine'], ['s4', 'posilovani']])
   // tatáž aktivita ze dvou aplikací jednou, navazující a z jedné aplikace zvlášť
   assert.deepEqual(C.mergeMoves([], [x('a1', 0, 60, 33), x('b1', 2, 55, 33, 'b'), x('b2', 61, 20, 4, 'b'), x('a2', 10, 10, 45)], t, []).map(y => y.id), ['a1', 'a2', 'b2'])
   const S = { moves: [{ ts: 5, min: 30, kind: 'beh', id: 'ab-1' }, { ts: 6, min: 3, kind: 'beh', id: '<b>' }], hidden: ['ab-2', '<i>', 5] }, d = C.restore(C.backup(S, 1)).data

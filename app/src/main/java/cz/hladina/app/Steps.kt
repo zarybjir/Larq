@@ -24,7 +24,7 @@ import java.time.Period
 import java.time.ZoneId
 
 /**
- * Denní součty kroků ze dvou zdrojů: senzor telefonu ([Counter]) a Health Connect, který je součástí Androidu 14 a novějšího
+ * Denní součty kroků ze tří zdrojů: senzor telefonu ([Counter]), Samsung Health ([Samsung], jen v osobním sestavení) a Health Connect, který je součástí Androidu 14 a novějšího
  * a obsahuje kroky z jiných aplikací a hodinek. Z Health Connect aplikace jen čte. Zdroje počítají tutéž chůzi, pro každý den proto platí vyšší číslo.
  */
 object Steps {
@@ -39,14 +39,14 @@ object Steps {
     fun state(ctx: Context): String {
         val phone = Counter.state(ctx)
         val health = health(ctx)
-        return if (phone == "on" || health == "on") "on" else if (phone == "none" && health == "none") "none" else "ask"
+        return if (phone == "on" || health == "on" || Samsung.steps(ctx)) "on" else if (phone == "none" && health == "none" && !BuildConfig.SAMSUNG) "none" else "ask"
     }
 
     /** Kroky lze číst i se zavřenou aplikací. */
-    fun live(ctx: Context) = Counter.state(ctx) == "on" || health(ctx) == "on" && background(ctx) == "on"
+    fun live(ctx: Context) = Counter.state(ctx) == "on" || Samsung.steps(ctx) || health(ctx) == "on" && background(ctx) == "on"
 
     /** Stav zdrojů pro stránku. */
-    fun info(ctx: Context) = JSONObject().put("phone", Counter.state(ctx)).put("health", health(ctx)).put("always", background(ctx)).put("moves", moves(ctx)).put("counts", counts())
+    fun info(ctx: Context) = JSONObject().put("phone", Counter.state(ctx)).put("health", health(ctx)).put("always", background(ctx)).put("moves", moves(ctx)).put("counts", counts()).put("samsung", Samsung.info(ctx))
 
     /** Health Connect: none = telefon to neumí, ask = chybí povolení, on = lze číst. */
     private fun health(ctx: Context) = when {
@@ -74,14 +74,18 @@ object Steps {
     /** Posledních [days] dní včetně dneška. Výsledek: {t: steps, days: {RRRR-MM-DD: počet}}, dny bez údaje chybí. */
     fun read(ctx: Context, days: Int, done: (JSONObject) -> Unit) {
         Counter.read(ctx) { phone, wrong ->
-            if (health(ctx) != "on") return@read finish(ctx, phone, emptyMap(), wrong, done)
-            runCatching { query(ctx, days.coerceIn(1, 400)) { found, e -> finish(ctx, phone, found, wrong ?: e, done) } }
-                .onFailure { finish(ctx, phone, emptyMap(), wrong ?: it, done) }
+            fun rest(health: Map<String, Long>, e: Throwable?) {
+                if (!Samsung.steps(ctx)) return finish(ctx, listOf(phone, health), e, done)
+                Samsung.readSteps(ctx, days.coerceIn(1, 400)) { samsung, e2 -> finish(ctx, listOf(phone, health, samsung), e ?: e2, done) }
+            }
+            if (health(ctx) != "on") return@read rest(emptyMap(), wrong)
+            runCatching { query(ctx, days.coerceIn(1, 400)) { found, e -> rest(found, wrong ?: e) } }
+                .onFailure { rest(emptyMap(), wrong ?: it) }
         }
     }
 
-    private fun finish(ctx: Context, phone: Map<String, Long>, health: Map<String, Long>, e: Throwable?, done: (JSONObject) -> Unit) {
-        val all = (phone.keys + health.keys).associateWith { maxOf(phone[it] ?: 0, health[it] ?: 0) }
+    private fun finish(ctx: Context, sources: List<Map<String, Long>>, e: Throwable?, done: (JSONObject) -> Unit) {
+        val all = sources.flatMap { it.keys }.toSet().associateWith { day -> sources.maxOf { it[day] ?: 0 } }
         Widget.steps(ctx, all[LocalDate.now().toString()])
         done(JSONObject().put("t", "steps").put("state", state(ctx)).put("days", JSONObject(all)).apply {
             // Bez povolení na pozadí selže jen Health Connect, údaj ze senzoru platí.
@@ -89,11 +93,17 @@ object Steps {
         })
     }
 
-    /** Aktivity za posledních [days] dní: {t: moves, from, list: [{id, app, ts, end, type}]}, type podle ExerciseSessionType. Bez povolení nic nevrací. */
+    /** Aktivity za posledních [days] dní: {t: moves, from, list: [{id, app, ts, end, type}]}, type podle ExerciseSessionType, ze Samsung Health název druhu. Bez povolení nic nevrací.
+     * Seznam ve stránce nahradí všechny načtené aktivity, při chybě jednoho zdroje se proto neposílá vůbec. */
     fun exercises(ctx: Context, days: Int, done: (JSONObject) -> Unit) {
-        if (moves(ctx) != "on") return
+        if (moves(ctx) != "on" && !Samsung.moves(ctx)) return
         val from = LocalDate.now().minusDays(days - 1L).atStartOfDay(ZoneId.systemDefault()).toInstant()
-        runCatching { page(ctx, from, -1, JSONArray(), done) }.onFailure { done(JSONObject().put("t", "moves").put("error", it.message ?: it.javaClass.simpleName)) }
+        fun wrong(e: Throwable) = done(JSONObject().put("t", "moves").put("error", e.message ?: e.javaClass.simpleName))
+        fun connect(list: JSONArray) {
+            if (moves(ctx) != "on") return done(JSONObject().put("t", "moves").put("from", from.toEpochMilli()).put("list", list))
+            runCatching { page(ctx, from, -1, list, done) }.onFailure { wrong(it) }
+        }
+        if (Samsung.moves(ctx)) Samsung.readMoves(ctx, from) { list, e -> if (e != null) wrong(e) else connect(list) } else connect(JSONArray())
     }
 
     @TargetApi(34)

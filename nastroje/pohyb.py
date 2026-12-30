@@ -5,8 +5,10 @@ ROOT=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MOCK='''
 window.W={state:'ask',days:{},reads:0};const E=o=>setTimeout(()=>window.event_(o),20);
 window.Android={version:()=>'1',load:()=>localStorage.telefon||'',store:t=>{localStorage.telefon=t;return true},schedule(){},widget(){},background:()=>false,mark(){},
- stepsInfo:()=>JSON.stringify({phone:W.phone||'none',health:W.state,always:W.always||'ask',counts:!!W.counts,moves:W.state==='none'?'none':W.moves||'ask'}),countSteps(on){if(on&&W.denyCount)return E({t:'steps',state:'ask',denied:true});W.phone=on?'on':'off';this.steps(30)},appSettings(){W.app=true},pinWidget(n){W.pinned=n},steps(n){W.reads++;E(W.fail?{t:'steps',error:'x'}:{t:'steps',state:'on',days:W.days})},
+ stepsInfo:()=>JSON.stringify({phone:W.phone||'none',health:W.state,always:W.always||'ask',counts:!!W.counts,samsung:W.samsung,moves:W.state==='none'?'none':W.moves||'ask'}),countSteps(on){if(on&&W.denyCount)return E({t:'steps',state:'ask',denied:true});W.phone=on?'on':'off';this.steps(30)},appSettings(){W.app=true},pinWidget(n){W.pinned=n},steps(n){W.reads++;E(W.fail?{t:'steps',error:'x'}:{t:'steps',state:'on',days:W.days})},
  allowSteps(){if(!W.deny){W.state='on';W.moves='on';W.always=W.old?'none':'on'}W.deny?E({t:'steps',state:'ask'}):this.steps(30)},stepsSettings(){W.opened=true},openHealth(){W.health=true},
+ samsung(on){if(on&&W.denyS)E({t:'say',text:'Čtení ze Samsung Health není povolené.'});else W.samsung={state:on?'on':'ask',steps:on,moves:on};this.steps(30)},
+ updateAccess:()=>W.access||'none',saveToken(t){W.token=t;W.access=t?'on':'ask'},update(){W.updated=true},
  stepsDiag(){W.diag=true},saveData(t){W.backup=t},openData(){E({t:'restore',text:W.file})},disconnect(){}};
 '''
 FILL='''()=>{const day=86400000,now=Date.now(),r=i=>((i*7919)%101)/101;
@@ -53,6 +55,18 @@ with sync_playwright() as p:
         assert 'Běh, 30 min' in pg.inner_text('#view') and pg.locator('.tag:has-text("načteno")').count()==2 and pg.evaluate('minutes()')==40
         pg.locator('[data-a=drop]').first.click(); pg.evaluate('give()'); assert pg.evaluate('S.moves.map(x=>x.id)')==['a-2'] and pg.evaluate('S.hidden')==['a-1']
         pg.evaluate("window.event_({t:'moves',error:'x'})"); assert pg.is_visible('text=Aktivity se nepodařilo načíst: x') and pg.evaluate('S.moves.length')==1; pg.evaluate("list=[];give()"); assert pg.evaluate('S.moves.length')==0
+        # Samsung Health přes SDK: verze bez SDK ho nenabízí, odmítnutí, připojení, odpojení, chybějící aplikace
+        assert not pg.locator('text=Číst ze Samsung Health').count(); go('Nastavení'); assert 'Samsung Health:' not in z.inner_text()
+        pg.clock.run_for(100); pg.evaluate("keep=[W.state,W.moves,JSON.stringify(S.steps),W.days];W.state='none';W.moves='none';W.days={};S.steps={};W.samsung={state:'ask'};W.denyS=true;draw()"); go('Pohyb'); shot('samsung')
+        pg.locator('button:has-text("Číst ze Samsung Health")').first.click(); pg.clock.run_for(100); assert pg.is_visible('text=není povolené') and pg.locator('text=Číst ze Samsung Health').count()==2
+        pg.evaluate("W.denyS=false;W.days={'2026-12-28':5150}"); pg.locator('button:has-text("Číst ze Samsung Health")').first.click(); pg.clock.run_for(100); assert pg.evaluate("S.steps['2026-12-28']")==5150 and not pg.locator('text=Číst ze Samsung Health').count()
+        go('Nastavení'); assert 'čtení kroků a cvičení je povolené' in z.inner_text() and 'po 5 až 10 minutách' in pg.inner_text('#widgety') and not wide(); z.screenshot(path=f'/tmp/{scheme}-zdroje-samsung.png')
+        z.locator('text=Odpojit Samsung Health').click(); pg.clock.run_for(100); assert 'nepřipojeno' in z.inner_text(); pg.evaluate("W.samsung={state:'missing'};draw()"); assert 'v telefonu není' in z.inner_text() and not z.locator('button:has-text("Samsung")').count()
+        # aktualizace osobní verze: bez tokenu, uložený, smazaný; veřejná verze token nechce
+        assert not pg.locator('#token').count(); pg.evaluate("W.access='ask';draw()"); assert not pg.is_visible('text=Zkontrolovat aktualizaci') and not wide(); pg.locator('section:has(#token)').screenshot(path=f'/tmp/{scheme}-token.png')
+        pg.click('text=Uložit token'); assert pg.is_visible('text=Vložte přístupový token'); pg.fill('#token',' abc '); pg.click('text=Uložit token'); assert pg.evaluate('W.token')=='abc'; pg.click('text=Zkontrolovat aktualizaci'); assert pg.evaluate('W.updated')
+        pg.click('text=Smazat přístupový token'); assert pg.is_visible('#token'); pg.evaluate("W.access='none';draw()")
+        pg.evaluate("W.samsung=undefined;[W.state,W.moves]=keep;S.steps=JSON.parse(keep[2]);W.days=keep[3];draw()"); go('Pohyb'); pg.clock.run_for(100)
         # cvičení: chyba, dnešek, starší den, budoucí den; psaní přežije překreslení
         pg.click('text=Přidat cvičení'); assert pg.is_visible('text=od 1 do 1440') and pg.evaluate('S.moves.length')==0
         pg.focus('[data-entry=min]'); pg.keyboard.type('4'); pg.evaluate('draw()'); pg.keyboard.type('5'); assert pg.input_value('[data-entry=min]')in('45','54'), pg.input_value('[data-entry=min]')

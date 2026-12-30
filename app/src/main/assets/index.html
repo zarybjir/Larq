@@ -611,7 +611,7 @@ const act = {
   skipStep: () => { scan.skipped.push(scan.i); mark(`krok ${STEPS[scan.i][0]} vynechán`); nextStep() },
   cancelScan: () => { if (!scan.done) { stopStep(); mark('sken zrušen') } scan = null; draw() },
   allowSteps: () => { stepsAsked = alwaysAsked = true; seen = ''; A.allowSteps() },
-  stepsSettings: () => A.stepsSettings(), countSteps: v => { seen = ''; A.countSteps(v === 'true') }, appSettings: () => A.appSettings(), openHealth: () => A.openHealth(), readSteps,
+  stepsSettings: () => A.stepsSettings(), countSteps: v => { seen = ''; A.countSteps(v === 'true') }, appSettings: () => A.appSettings(), openHealth: () => A.openHealth(), stepsDiag: () => A.stepsDiag(), readSteps,
   addMove: () => { const v = Math.round(dec(entry.min)); v >= 1 && v <= 1440 ? addEntry('moves', 'moveDay', { min: v, kind: entry.kind || 'chuze' }) : toast('Zadejte délku od 1 do 1440 minut.') },
   addWeight: () => { const v = Math.round(dec(entry.kg) * 10) / 10; v >= 20 && v <= 400 ? addEntry('weight', 'kgDay', { kg: v }) : toast('Zadejte váhu od 20 do 400 kg.') },
   drop: v => { const [list, i] = v.split(':'), [x] = S[list].splice(+i, 1); if (x.id) S.hidden = [...S.hidden, x.id].slice(-300); save(); draw() },
@@ -802,7 +802,8 @@ function stepsSources() {
     ${i.phone === 'on' ? btn('countSteps', 'Vypnout počítání', 'wide', 'false') : i.phone === 'none' ? '' : countButton('wide')}
     <p style="margin-top:16px"><b>Health Connect:</b> ${{ none: 'není dostupný.', ask: 'čtení není povolené.', on: `čtení kroků je povolené${i.moves === 'ask' ? ', aktivit ne' : i.moves === 'on' ? ', aktivit také' : ''}.` }[i.health]}</p>
     ${i.health === 'ask' ? healthButton('wide') : i.moves === 'ask' ? healthButton('wide', 'Načítat i aktivity') : i.health === 'on' ? btn('stepsSettings', 'Otevřít povolení Health Connect', 'wide') : ''}
-    <p class="dim" style="margin-top:16px">Health Connect je potřeba pro kroky a aktivity z hodinek nebo jiných aplikací. Když kroky mají oba zdroje, platí pro každý den vyšší číslo.</p>${i.health === 'none' ? '' : `<p class="dim"><b>Hodinky Samsung Galaxy Watch:</b> posílají data do Samsung Health v telefonu. V jejím nastavení je potřeba otevřít Health Connect a povolit zápis kroků a cvičení.</p>${btn('openHealth', 'Otevřít Health Connect', 'wide')}`}</section>`
+    <p class="dim" style="margin-top:16px">Health Connect je potřeba pro kroky a aktivity z hodinek nebo jiných aplikací. Když kroky mají oba zdroje, platí pro každý den vyšší číslo.</p>${i.health === 'none' ? '' : `<p class="dim"><b>Hodinky Samsung Galaxy Watch:</b> posílají data do Samsung Health v telefonu. V jejím nastavení je potřeba otevřít Health Connect a povolit zápis kroků a cvičení.</p>${btn('openHealth', 'Otevřít Health Connect', 'wide')}`}
+    ${i.health === 'on' ? `<p class="dim" style="margin-top:16px">Diagnostika zapíše do souboru, jak hodinky kroky a cvičení do Health Connect ukládají. Udělejte cvičení s hodinkami a soubor pošlete.</p>${btn('stepsDiag', 'Uložit diagnostiku kroků', 'wide')}` : ''}</section>`
 }
 
 // ---- grafy ----

@@ -7,7 +7,7 @@ window.W={state:'ask',days:{},reads:0};const E=o=>setTimeout(()=>window.event_(o
 window.Android={version:()=>'1',load:()=>localStorage.telefon||'',store:t=>{localStorage.telefon=t;return true},schedule(){},widget(){},background:()=>false,mark(){},
  stepsInfo:()=>JSON.stringify({phone:W.phone||'none',health:W.state,always:W.always||'ask',counts:!!W.counts,moves:W.state==='none'?'none':W.moves||'ask'}),countSteps(on){if(on&&W.denyCount)return E({t:'steps',state:'ask',denied:true});W.phone=on?'on':'off';this.steps(30)},appSettings(){W.app=true},pinWidget(n){W.pinned=n},steps(n){W.reads++;E(W.fail?{t:'steps',error:'x'}:{t:'steps',state:'on',days:W.days})},
  allowSteps(){if(!W.deny){W.state='on';W.moves='on';W.always=W.old?'none':'on'}W.deny?E({t:'steps',state:'ask'}):this.steps(30)},stepsSettings(){W.opened=true},openHealth(){W.health=true},
- saveData(t){W.backup=t},openData(){E({t:'restore',text:W.file})},disconnect(){}};
+ stepsDiag(){W.diag=true},saveData(t){W.backup=t},openData(){E({t:'restore',text:W.file})},disconnect(){}};
 '''
 FILL='''()=>{const day=86400000,now=Date.now(),r=i=>((i*7919)%101)/101;
  for(let i=1;i<300;i++){const t=now-i*day;S.log.push({ts:t,ml:Math.round(1300+r(i)*1200)});if(i%3)S.moves.push({ts:t,min:Math.round(15+r(i+5)*50),kind:['beh','kolo','joga'][i%3]});
@@ -43,6 +43,7 @@ with sync_playwright() as p:
         pg.evaluate("W.denyCount=false;countDenied=false;draw()"); pg.click('button:has-text("Počítat kroky senzorem")'); pg.clock.run_for(100); assert pg.is_visible('text=Počítání senzorem je zapnuté')
         pg.evaluate("W.days={'2026-12-28':4200}"); pg.click('text=Načíst znovu'); pg.clock.run_for(100); assert pg.evaluate("S.steps['2026-12-28']")==4200
         go('Nastavení'); z=pg.locator('#zdroje'); assert 'zapnuto' in z.inner_text() and 'není povolené' in z.inner_text() and 'jen se zapnutým displejem' in pg.inner_text('#widgety'); z.screenshot(path=f'/tmp/{scheme}-zdroje.png')
+        pg.evaluate("W.state='on';draw()"); assert 'Uložit diagnostiku kroků' in z.inner_text(); z.locator('text=Uložit diagnostiku kroků').click(); assert pg.evaluate('W.diag'); pg.evaluate("W.state='ask';draw()")
         z.locator('text=Vypnout počítání').click(); pg.clock.run_for(100); assert 'vypnuto' in z.inner_text() and 'viz níže' in pg.inner_text('#widgety')
         pg.evaluate("W.state='on';W.days={};draw()"); go('Pohyb'); pg.clock.run_for(100); pg.evaluate("S.steps={};draw()"); assert pg.is_visible('text=dnes žádné kroky nejsou') and pg.is_visible('text=Počítat kroky senzorem')
         pg.evaluate("W.phone='none';W.days=days;S.steps=JSON.parse(saved);draw()")

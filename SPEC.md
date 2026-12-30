@@ -92,7 +92,8 @@ Vstup: vzdálenost hladiny v mm z historie láhve přes Bluetooth, protokol v PR
 - 29. 12. 2026: v nočním klidu se na pozadí nenačítá kvůli baterii. Noční měření zůstávají v historii láhve a ráno se stáhnou i s časem.
 - 29. 12. 2026: přepočet výrobce slouží jen ke kontrole kalibrace, objem se dál počítá z vlastních bodů.
 - 30. 12. 2026: aplikace se jmenuje Kondice (dříve Hladina). Označení balíčku, jméno APK a formát zálohy zůstávají kvůli aktualizacím a starším zálohám.
-- 30. 12. 2026: hodinky Samsung se čtou přes Samsung Health a Health Connect. Vlastní aplikace v hodinkách by znamenala druhou instalaci a vyšší spotřebu, Samsung Health Data SDK vyžaduje schválení od Samsungu.
+- 30. 12. 2026: hodinky Samsung se čtou přes Samsung Health a Health Connect.
+- 30. 12. 2026: diagnostika kroků (Nastavení → Zdroje pohybu) zapíše do textového souboru syrové záznamy kroků z Health Connect (čas, počet, zdrojová aplikace) a cvičení. Slouží k ověření, jak jemně hodinky přes Samsung Health zapisují, než se rozhodne o slučování dvou zdrojů. Vlastní aplikace v hodinkách by znamenala druhou instalaci a vyšší spotřebu, Samsung Health Data SDK vyžaduje schválení od Samsungu.
 - 29. 12. 2026: kroky počítá i senzor telefonu přes Recording API (služby Google Play, první knihovna v aplikaci). Health Connect sám kroky u části telefonů neobsahuje. Vlastní služba by potřebovala stálé oznámení.
 - 29. 12. 2026: kroky ve widgetu obnovuje budík po 5 minutách, který telefon nebudí, a jen se zapnutým displejem. Spuštění přesně při rozsvícení by vyžadovalo stále běžící službu. Pravidelná obnova widgetu od Androidu je vypnutá, telefon budila. Načtení po ozvání láhve má odstup 10 minut.
 - 29. 12. 2026: kroky ve widgetu se se zavřenou aplikací čtou jen s povolením Androidu pro čtení na pozadí a mimo noční klid.

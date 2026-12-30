@@ -21,6 +21,8 @@ interface Pedometer {
     fun subscribe(done: (Throwable?) -> Unit)
     fun unsubscribe()
     fun read(from: Long, to: Long, done: (Result<Long>) -> Unit)
+    /** Počty po hodinách: začátek hodiny v sekundách -> počet kroků. Pro přesnější sloučení s Health Connect. */
+    fun readHourly(from: Long, to: Long, done: (Result<Map<Long, Long>>) -> Unit)
 }
 
 /** Recording API: senzor počítá i se zavřenou aplikací a bez oznámení, data zůstávají v telefonu, bez účtu Google. */
@@ -32,6 +34,12 @@ private class PlayPedometer(ctx: Context) : Pedometer {
         val request = LocalDataReadRequest.Builder().aggregate(LocalDataType.TYPE_STEP_COUNT_DELTA).bucketByTime(1, TimeUnit.DAYS).setTimeRange(from, to, TimeUnit.SECONDS).build()
         client.readData(request).addOnSuccessListener { r ->
             done(runCatching { r.buckets.flatMap { it.dataSets }.flatMap { it.dataPoints }.sumOf { it.getValue(LocalField.FIELD_STEPS).asInt().toLong() } })
+        }.addOnFailureListener { done(Result.failure(it)) }
+    }
+    override fun readHourly(from: Long, to: Long, done: (Result<Map<Long, Long>>) -> Unit) {
+        val request = LocalDataReadRequest.Builder().aggregate(LocalDataType.TYPE_STEP_COUNT_DELTA).bucketByTime(1, TimeUnit.HOURS).setTimeRange(from, to, TimeUnit.SECONDS).build()
+        client.readData(request).addOnSuccessListener { r ->
+            done(runCatching { r.buckets.associate { b -> b.getStartTime(TimeUnit.SECONDS) to b.dataSets.flatMap { it.dataPoints }.sumOf { it.getValue(LocalField.FIELD_STEPS).asInt().toLong() } } })
         }.addOnFailureListener { done(Result.failure(it)) }
     }
 }
@@ -118,6 +126,25 @@ object Counter {
             }
             if (to <= from) got(Result.success(0)) else runCatching { source.read(from, to) { got(it) } }.onFailure { got(Result.failure(it)) }
         }
+    }
+
+    /** Hodinové počty senzoru za posledních [KEEP] dní, klíč „RRRR-MM-DDTHH" v místním čase. Best effort: při chybě prázdné, sloučení pak spadne zpět na denní. */
+    fun readHours(ctx: Context, done: (Map<String, Long>) -> Unit) {
+        if (state(ctx) != "on") return done(emptyMap())
+        val source = make(ctx)!!
+        val now = clock()
+        val zone = ZoneId.systemDefault()
+        val from = day(now).minusDays(KEEP.toLong()).atStartOfDay(zone).toEpochSecond()
+        runCatching {
+            source.readHourly(from, now / 1000) { r ->
+                done(r.getOrDefault(emptyMap()).entries.associate { hourKey(it.key, zone) to it.value })
+            }
+        }.onFailure { done(emptyMap()) }
+    }
+
+    private fun hourKey(epochSec: Long, zone: ZoneId): String {
+        val t = Instant.ofEpochSecond(epochSec).atZone(zone)
+        return "${t.toLocalDate()}T${"%02d".format(t.hour)}"
     }
 
     /** Po chybě čtení nebo po dni bez jediného kroku se počítání přihlásí znovu, nejvýš jednou za hodinu. */

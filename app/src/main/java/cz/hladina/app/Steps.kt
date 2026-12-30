@@ -125,4 +125,41 @@ object Steps {
                 override fun onError(e: HealthConnectException) = done(emptyMap(), e)
             })
     }
+
+    /**
+     * Diagnostika do textu: syrové záznamy kroků z Health Connect (čas od–do, počet, zdrojová aplikace, způsob zápisu),
+     * cvičení a hodinové počty senzoru. Z toho je vidět, jak jemně hodinky přes Samsung Health data zapisují.
+     */
+    fun diagnose(ctx: Context, days: Int, done: (String) -> Unit) {
+        val root = JSONObject().put("cas", Instant.now().toString()).put("zdroje", info(ctx))
+        Counter.readHours(ctx) { phoneHours ->
+            root.put("senzorHodiny", JSONObject(phoneHours as Map<*, *>))
+            if (health(ctx) != "on") return@readHours done(root.put("health", "bez povolení").toString(2))
+            stepRecords(ctx, days) { steps ->
+                root.put("hcKroky", steps)
+                if (moves(ctx) != "on") return@stepRecords done(root.put("hcCviceni", "bez povolení čtení aktivit").toString(2))
+                exercises(ctx, days) { m -> done(root.put("hcCviceni", m.optJSONArray("list") ?: m).toString(2)) }
+            }
+        }
+    }
+
+    @TargetApi(34)
+    private fun stepRecords(ctx: Context, days: Int, done: (JSONArray) -> Unit) {
+        val from = LocalDate.now().minusDays(days - 1L).atStartOfDay(ZoneId.systemDefault()).toInstant()
+        val request = ReadRecordsRequestUsingFilters.Builder(StepsRecord::class.java).setPageSize(1000)
+            .setTimeRangeFilter(TimeInstantRangeFilter.Builder().setStartTime(from).setEndTime(Instant.now()).build()).build()
+        runCatching {
+            ctx.getSystemService(HealthConnectManager::class.java).readRecords(request, ctx.mainExecutor,
+                object : OutcomeReceiver<ReadRecordsResponse<StepsRecord>, HealthConnectException> {
+                    override fun onResult(r: ReadRecordsResponse<StepsRecord>) {
+                        val a = JSONArray()
+                        for (x in r.records) a.put(JSONObject().put("app", x.metadata.dataOrigin.packageName ?: "")
+                            .put("od", x.startTime.atZone(ZoneId.systemDefault()).toString()).put("do", x.endTime.atZone(ZoneId.systemDefault()).toString())
+                            .put("kroky", x.count).put("zpusob", x.metadata.recordingMethod))
+                        done(a)
+                    }
+                    override fun onError(e: HealthConnectException) = done(JSONArray().put(JSONObject().put("chyba", e.message ?: "kód ${e.errorCode}")))
+                })
+        }.onFailure { done(JSONArray().put(JSONObject().put("chyba", it.message ?: it.javaClass.simpleName))) }
+    }
 }

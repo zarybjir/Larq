@@ -199,6 +199,17 @@ class MainActivity : Activity() {
         @JavascriptInterface fun openHealth() = runOnUiThread {
             runCatching { startActivity(Intent("android.health.connect.action.HEALTH_HOME_SETTINGS")) }.onFailure { say("Health Connect je v nastavení telefonu.") }
         }
+        @Suppress("DEPRECATION")
+        @JavascriptInterface fun stepsDiag() = runOnUiThread {
+            say("Načítám kroky z Health Connect…")
+            Steps.diagnose(this@MainActivity, 14) { text ->
+                runOnUiThread {
+                    report = text
+                    startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                        .setType("text/plain").putExtra(Intent.EXTRA_TITLE, "kondice-kroky.txt"), SAVE_DATA)
+                }
+            }
+        }
         @JavascriptInterface fun update() = Updater.run(this@MainActivity)
         @JavascriptInterface fun save(text: String, larq: Boolean) = runOnUiThread {
             report = text
